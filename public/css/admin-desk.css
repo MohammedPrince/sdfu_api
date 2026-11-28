@@ -4466,3 +4466,51 @@ button,
 .notification-grid.campaigns-section {
     grid-template-columns: minmax(0, 1fr);
 }
+
+/* Paging buttons: higher specificity than DataTables' own
+   "div.dt-container .dt-paging .dt-paging-button.current" rules */
+.admin-content div.dt-container .dt-paging .dt-paging-button.current,
+.admin-content div.dt-container .dt-paging .dt-paging-button.current:hover {
+    border-color: var(--admin-burgundy) !important;
+    background: var(--admin-burgundy) !important;
+    color: var(--admin-white) !important;
+}
+
+.admin-content div.dt-container .dt-paging .dt-paging-button:hover:not(.disabled):not(.current) {
+    border-color: var(--admin-burgundy) !important;
+    background: var(--admin-cream) !important;
+    color: var(--admin-burgundy) !important;
+}
+
+.admin-content div.dt-container .dt-paging .dt-paging-button.disabled,
+.admin-content div.dt-container .dt-paging .dt-paging-button.disabled:hover {
+    background: var(--admin-white) !important;
+    color: var(--admin-burgundy) !important;
+    opacity: .45;
+}
+
+/* Ellipsis "…" lines up with the buttons */
+.admin-content div.dt-container .dt-paging .ellipsis {
+    display: inline-flex;
+    align-items: flex-end;
+    height: 36px;
+    padding: 0 6px;
+    color: #8a7b7f;
+}
+
+/* Sortable headers: pointer + theme hover */
+.admin-content table.dataTable thead th.dt-orderable-asc,
+.admin-content table.dataTable thead th.dt-orderable-desc {
+    cursor: pointer;
+}
+
+.admin-content table.dataTable thead th.dt-orderable-asc:hover,
+.admin-content table.dataTable thead th.dt-orderable-desc:hover {
+    color: var(--admin-burgundy);
+    outline: none !important;
+}
+
+.admin-content table.dataTable thead th.dt-ordering-asc,
+.admin-content table.dataTable thead th.dt-ordering-desc {
+    color: var(--admin-burgundy);
+}

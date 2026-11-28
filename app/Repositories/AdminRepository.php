@@ -1147,7 +1147,7 @@ class AdminRepository
      * Pushed notifications page for the admin DataTable (server-side).
      * Search matches the student index (partial match).
      */
-    public function getPushedNotificationsTable(string $search, int $start, int $length, string $direction): array
+    public function getPushedNotificationsTable(string $search, int $start, int $length, string $direction, string $orderBy = 'sent_at'): array
     {
         $total = Notification::count();
 
@@ -1164,8 +1164,24 @@ class AdminRepository
 
         $filtered = $search === '' ? $total : (clone $query)->count();
 
+        // Sortable columns (whitelisted). Student name/index come from users via subquery.
+        $studentField = fn(string $field) => User::query()
+            ->select($field)
+            ->whereColumn('users.id', 'notifications.user_id')
+            ->limit(1);
+
+        match ($orderBy) {
+            'student' => $query->orderBy($studentField('name'), $direction),
+            'student_index' => $query->orderBy($studentField('stud_index'), $direction),
+            'title' => $query->orderBy('title', $direction),
+            'message' => $query->orderBy('body', $direction),
+            'type' => $query->orderBy('type', $direction),
+            // asc = unread first (NULL read_at), desc = read first
+            'status' => $query->orderByRaw('read_at IS NOT NULL ' . $direction),
+            default => $query->orderBy('created_at', $direction),
+        };
+
         $rows = $query
-            ->orderBy('created_at', $direction)
             ->orderBy('id', $direction)
             ->skip($start)
             ->take($length)

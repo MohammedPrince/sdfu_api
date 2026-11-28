@@ -126,9 +126,9 @@ class AdminService
         return $this->adminRepository->getPushedNotifications();
     }
 
-    public function getPushedNotificationsTable(string $search, int $start, int $length, string $direction): array
+    public function getPushedNotificationsTable(string $search, int $start, int $length, string $direction, string $orderBy = 'sent_at'): array
     {
-        return $this->adminRepository->getPushedNotificationsTable($search, $start, $length, $direction);
+        return $this->adminRepository->getPushedNotificationsTable($search, $start, $length, $direction, $orderBy);
     }
 
     public function getStudents($data)

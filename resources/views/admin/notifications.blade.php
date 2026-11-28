@@ -561,13 +561,13 @@
                     },
 
                     columns: [
-                        { data: 'student', orderable: false },
-                        { data: 'student_index', orderable: false },
-                        { data: 'title', orderable: false },
-                        { data: 'message', orderable: false },
-                        { data: 'type', orderable: false },
-                        { data: 'status', orderable: false },
-                        { data: 'sent_at', orderable: true },
+                        { data: 'student' },
+                        { data: 'student_index' },
+                        { data: 'title' },
+                        { data: 'message' },
+                        { data: 'type' },
+                        { data: 'status' },
+                        { data: 'sent_at' },
                     ],
 
                     layout: {

@@ -57,7 +57,11 @@ class NotificationController extends Controller
         $search = trim((string) $request->input('search.value', ''));
         $direction = $request->input('order.0.dir') === 'asc' ? 'asc' : 'desc';
 
-        $result = $this->adminService->getPushedNotificationsTable($search, $start, $length, $direction);
+        // Column index sent by DataTables -> sortable field (same order as the table headers)
+        $columns = ['student', 'student_index', 'title', 'message', 'type', 'status', 'sent_at'];
+        $orderBy = $columns[(int) $request->input('order.0.column', 6)] ?? 'sent_at';
+
+        $result = $this->adminService->getPushedNotificationsTable($search, $start, $length, $direction, $orderBy);
 
         $data = $result['rows']->map(function (Notification $notification) {
 
