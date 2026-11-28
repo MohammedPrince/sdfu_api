@@ -387,7 +387,9 @@ class FirebaseNotificationService
                 $body
             );
 
-            $message = CloudMessage::withTarget('token', $token)
+            // firebase-php 8 removed CloudMessage::withTarget()
+            $message = CloudMessage::new()
+                ->withToken($token)
                 ->withNotification($notification)
                 ->withData([
                     'type' => 'test',

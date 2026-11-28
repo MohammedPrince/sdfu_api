@@ -7,11 +7,9 @@ use App\Models\AppVersion;
 use App\Models\Notification;
 use App\Models\User;
 use App\Models\UserDevice;
-use App\Repositories\AdminRepository;
 use App\Services\ExternalDatabaseService;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\RateLimiter;
 use Laravel\Sanctum\PersonalAccessToken;
@@ -19,12 +17,10 @@ use Laravel\Sanctum\PersonalAccessToken;
 class StudentRepository
 {
     protected $externalDatabase;
-    protected $adminRepository;
 
     public function __construct()
     {
         $this->externalDatabase = new ExternalDatabaseService();
-        $this->adminRepository = new AdminRepository();
     }
 
     public function login($data)
@@ -487,19 +483,13 @@ class StudentRepository
         |--------------------------------------------------------------------------
         */
 
-        // Cache student results
-        $results = Cache::remember(
-            'student_result_' . $stud_id . '_' . $faculty_code . '_' . $major_code . '_' . $batch . '_' . $semester,
-            360, // 1 hour
-            function () use ($stud_id, $faculty_code, $major_code, $batch, $semester) {
-                return $this->externalDatabase->getStudentResult(
-                    $stud_id,
-                    $faculty_code,
-                    $major_code,
-                    $batch,
-                    $semester
-                );
-            }
+        // Cached inside getStudentResult() (shared with the /result endpoint)
+        $results = $this->externalDatabase->getStudentResult(
+            $stud_id,
+            $faculty_code,
+            $major_code,
+            $batch,
+            $semester
         );
 
         $semesterResult = null;
@@ -673,20 +663,15 @@ class StudentRepository
         |--------------------------------------------------------------------------
         */
 
-        // Cache timetable for 15 minutes (adjust based on how frequently it changes)
-        $timetable = Cache::remember(
-            'timetable_' . $stud_id . '_' . $faculty_code . '_' . $major_code . '_' . $batch . '_' . $semester,
-            15, // 15 minutes
-            function () use ($stud_id, $faculty_code, $major_code, $batch, $semester, $stud_group) {
-                return $this->externalDatabase->getStudentTimetable(
-                    $stud_id,
-                    $faculty_code,
-                    $major_code,
-                    $batch,
-                    $semester,
-                    $stud_group
-                );
-            }
+        // Cached per class for 15 minutes inside getStudentTimetable()
+        // (shared with the /timetable endpoint, cleared when an admin edits the timetable)
+        $timetable = $this->externalDatabase->getStudentTimetable(
+            $stud_id,
+            $faculty_code,
+            $major_code,
+            $batch,
+            $semester,
+            $stud_group
         );
 
         /*
@@ -696,9 +681,7 @@ class StudentRepository
         */
 
         if (empty($timetable['days'])) {
-
             $timetable = null;
-
         }
 
         // Result Maintenance mode
@@ -1361,8 +1344,13 @@ class StudentRepository
 
         $user_id = $studentHelper['id'];
 
-        // Get notifications for this student
-        $notifications = Notification::query()->where('user_id', $user_id)->latest('created_at')->paginate(20);
+        // Only the columns the response uses (skips the JSON `data` payload)
+        $notifications = Notification::query()
+            ->select(['id', 'title', 'body', 'type', 'read_at', 'created_at'])
+            ->where('user_id', $user_id)
+            ->latest('created_at')
+            ->latest('id')
+            ->paginate(20);
 
         // Unread notification count
         $unreadCount = Notification::query()->where('user_id', $user_id)->whereNull('read_at')->count();
@@ -1438,7 +1426,8 @@ class StudentRepository
         // Mark as read
         if (is_null($notification->read_at)) {
             $notification->update([
-                'read_at' => now(),
+                // Whole seconds, matching what the column stores
+                'read_at' => now()->startOfSecond(),
             ]);
         }
 
@@ -1452,7 +1441,8 @@ class StudentRepository
             'notificationDetails' => [
                 'id' => $notification->id,
                 'is_read' => true,
-                'read_at' => $notification->fresh()->read_at?->toISOString(),
+                // Already up to date after update(); no need to reload the row
+                'read_at' => $notification->read_at?->toISOString(),
             ],
             'unread_count' => $unreadCount,
         ];

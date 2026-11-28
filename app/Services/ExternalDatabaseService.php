@@ -167,11 +167,14 @@ class ExternalDatabaseService
 
     public function resultMaintenanceMode(): bool
     {
-        $status = DB::connection('mysql_sis')
-            ->table('maintenance_mode')
-            ->value('maintenance_status');
+        // Checked on every login / app launch; a 1-minute cache is plenty for an on/off switch
+        return Cache::remember('sis:result-maintenance-mode', 60, function () {
+            $status = DB::connection('mysql_sis')
+                ->table('maintenance_mode')
+                ->value('maintenance_status');
 
-        return (int) $status === 1;
+            return (int) $status === 1;
+        });
     }
 
     // public function getStudentResult(
@@ -665,16 +668,84 @@ class ExternalDatabaseService
             ->first();
     }
 
+    /*
+    |--------------------------------------------------------------------------
+    | Student Timetable
+    |--------------------------------------------------------------------------
+    | The timetable depends only on the class (faculty, major, batch, semester,
+    | group), never on the student, so one cached copy serves the whole class.
+    | Any admin change to the timetable tables bumps the cache version below.
+    */
+
+    private const TIMETABLE_CACHE_VERSION_KEY = 'timetable:cache-version';
+
+    private const TIMETABLE_CACHE_SECONDS = 900; // 15 minutes
+
     public function getStudentTimetable($stud_id, $faculty_code, $major_code, $batch, $semester, $stud_group = null)
     {
-        
-        // NOTE: swap 'mysql_ott' for whatever this connection is actually
-        // named in config/database.php — the original code's "mysql_fib"
-        // comment was just a placeholder, not a confirmed name.
+        $group = $stud_group ?? 1;
+        $version = Cache::get(self::TIMETABLE_CACHE_VERSION_KEY, 0);
+
+        $cacheKey = "timetable:{$version}:{$faculty_code}:{$major_code}:{$batch}:{$semester}:{$group}";
+
+        return Cache::remember(
+            $cacheKey,
+            self::TIMETABLE_CACHE_SECONDS,
+            fn() => $this->buildStudentTimetable($faculty_code, $major_code, $batch, $semester, $group)
+        );
+    }
+
+    /**
+     * Invalidates every cached timetable (called after any admin timetable write).
+     */
+    public function flushTimetableCache(): void
+    {
+        Cache::forever(self::TIMETABLE_CACHE_VERSION_KEY, now()->getTimestampMs());
+    }
+
+    /**
+     * Key used to match lookup rows the way MySQL compares them
+     * (case-insensitive, trailing spaces ignored, numeric ids by value).
+     */
+    private function lookupKey($value): string
+    {
+        $key = strtolower(rtrim((string) $value));
+
+        return is_numeric($key) ? (string) ($key + 0) : $key;
+    }
+
+    /**
+     * Loads rows for many ids in one query and returns [lookupKey => first matching row],
+     * the same row a per-id selectOne() would have returned.
+     */
+    private function lookupMany($connection, string $table, string $column, array $columns, array $values, ?callable $scope = null): array
+    {
+        $values = array_values(array_unique(array_filter($values, fn($value) => !empty($value))));
+
+        if (empty($values)) {
+            return [];
+        }
+
+        $query = $connection->table($table)->select(array_merge([$column], $columns))->whereIn($column, $values);
+
+        if ($scope) {
+            $scope($query);
+        }
+
+        $map = [];
+
+        foreach ($query->get() as $row) {
+            $map[$this->lookupKey($row->{$column})] ??= $row;
+        }
+
+        return $map;
+    }
+
+    private function buildStudentTimetable($faculty_code, $major_code, $batch, $semester, $group): array
+    {
         $connection = DB::connection('mysql_ott');
 
         $ttid = 41;
-        $group = $stud_group ?? 1;
         $newCourseFlag = 1;
         $new_course_flag_course = 2;
 
@@ -725,63 +796,7 @@ class ExternalDatabaseService
         }
 
 
-        $days = [];
-
-        foreach ($timetableRows as $row) {
-            $lecTime = $connection->selectOne(
-                'select day, time, day_name from tim where id = ?',
-                [$row->Period]
-            );
-            $tutTime = $row->Period2
-                ? $connection->selectOne('select day, time, day_name from tim where id = ?', [$row->Period2])
-                : null;
-
-            $lecRoom = $row->ClassID
-                ? $connection->selectOne('select Class_Name from tbl_classrooms where Class_ID = ?', [$row->ClassID])
-                : null;
-            $tutRoom = $row->ClassID2
-                ? $connection->selectOne('select Class_Name from tbl_classrooms where Class_ID = ?', [$row->ClassID2])
-                : null;
-
-            $course = $connection->selectOne(
-                'select Course_Name from tbl_courses
-                 where Course_Code = ? and Batch_Year = ? and Faculty_Code = ? and Major_Code = ? and semester = ? and new_course_flag =?',
-                [$row->Course_Code, $batch, $faculty_code, $major_code, $semester, $new_course_flag_course]
-            );
-
-            $lecInstructor = $row->Instructor_ID
-                ? $connection->selectOne('select Instructor_Name from tbl_instructors where Instructor_ID = ?', [$row->Instructor_ID])
-                : null;
-            $tutInstructor = $row->Instructor_ID_Tut
-                ? $connection->selectOne('select Instructor_Name from tbl_instructors where Instructor_ID = ?', [$row->Instructor_ID_Tut])
-                : null;
-
-            $dayKey = $lecTime->day_name ?? 'Unscheduled';
-
-            $days[$dayKey][] = [
-                'type' => 'lecture',
-                'course_code' => trim($row->Course_Code ?? null),
-                'course_name' => trim($course->Course_Name ?? null),
-                'stud_group' => match ((int) $row->Stud_Group) {
-                    1 => 'A',
-                    2 => 'B',
-                    3 => 'C',
-                    default => null,
-                },
-                'time' => $this->formatTime($lecTime->time ?? null),
-                'day' => $lecTime->day ?? null,
-                'room' => trim($lecRoom->Class_Name ?? null),
-                'instructor_name' => trim($lecInstructor->Instructor_Name ?? null),
-                'time_tut' => $this->formatTime($tutTime->time ?? null),
-                'day_tut' => $tutTime->day ?? null,
-                'room_tut' => trim($tutRoom->Class_Name ?? null),
-                'instructor_name_tut' => trim($tutInstructor->Instructor_Name ?? null),
-                'period' => $row->Period,
-                'period2' => $row->Period2,
-            ];
-        }
-
-        // lab_timetable
+        // lab_timetable (only the columns used below)
         $labBindings = [
             'ttid' => $ttid,
             'faculty_code' => $faculty_code,
@@ -791,36 +806,118 @@ class ExternalDatabaseService
         ];
 
         $labQuery = "
-            select * from lab_timetable
+            select Period, Instructor_Ids, Lab_Id, Course_Code, Batch_Year, Stud_Group,
+                   Lab_Groups, Faculty_Code, Major_Code
+            from lab_timetable
             where Period != '' and Deleted = 0 and TTID = :ttid
               and Faculty_Code = :faculty_code and Major_Code = :major_code
               and Batch_Year = :batch and Lab_Groups = :lab_groups
         ";
         $labRows = $connection->select($labQuery, $labBindings);
 
+        /*
+        |--------------------------------------------------------------------------
+        | Lookups: one query per table instead of one per row
+        |--------------------------------------------------------------------------
+        */
+
+        $periods = $this->lookupMany($connection, 'tim', 'id', ['day', 'time', 'day_name'], array_merge(
+            array_column($timetableRows, 'Period'),
+            array_column($timetableRows, 'Period2'),
+            array_column($labRows, 'Period')
+        ));
+
+        $classrooms = $this->lookupMany($connection, 'tbl_classrooms', 'Class_ID', ['Class_Name'], array_merge(
+            array_column($timetableRows, 'ClassID'),
+            array_column($timetableRows, 'ClassID2')
+        ));
+
+        $instructors = $this->lookupMany($connection, 'tbl_instructors', 'Instructor_ID', ['Instructor_Name'], array_merge(
+            array_column($timetableRows, 'Instructor_ID'),
+            array_column($timetableRows, 'Instructor_ID_Tut'),
+            array_column($labRows, 'Instructor_Ids')
+        ));
+
+        $labs = $this->lookupMany($connection, 'tbl_labs', 'LabID', ['LabName'], array_column($labRows, 'Lab_Id'));
+
+        $lectureCourses = $this->lookupMany(
+            $connection,
+            'tbl_courses',
+            'Course_Code',
+            ['Course_Name'],
+            array_column($timetableRows, 'Course_Code'),
+            fn($query) => $query
+                ->where('Batch_Year', $batch)
+                ->where('Faculty_Code', $faculty_code)
+                ->where('Major_Code', $major_code)
+                ->where('semester', $semester)
+                ->where('new_course_flag', $new_course_flag_course)
+        );
+
+        $labCourses = $this->lookupMany(
+            $connection,
+            'tbl_courses',
+            'Course_Code',
+            ['Course_Name'],
+            array_column($labRows, 'Course_Code'),
+            fn($query) => $query->where('new_course_flag', 1)
+        );
+
+        // Same "only when set" rules the per-row queries had
+        $find = fn(array $map, $value) => !empty($value) ? ($map[$this->lookupKey($value)] ?? null) : null;
+
+        $days = [];
+
+        foreach ($timetableRows as $row) {
+            $lecTime = $periods[$this->lookupKey($row->Period)] ?? null;
+            $tutTime = $find($periods, $row->Period2);
+
+            $lecRoom = $find($classrooms, $row->ClassID);
+            $tutRoom = $find($classrooms, $row->ClassID2);
+
+            $course = $lectureCourses[$this->lookupKey($row->Course_Code)] ?? null;
+
+            $lecInstructor = $find($instructors, $row->Instructor_ID);
+            $tutInstructor = $find($instructors, $row->Instructor_ID_Tut);
+
+            $dayKey = $lecTime->day_name ?? 'Unscheduled';
+
+            $days[$dayKey][] = [
+                'type' => 'lecture',
+                'course_code' => trim((string) ($row->Course_Code ?? '')),
+                'course_name' => trim((string) ($course->Course_Name ?? '')),
+                'stud_group' => match ((int) $row->Stud_Group) {
+                    1 => 'A',
+                    2 => 'B',
+                    3 => 'C',
+                    default => null,
+                },
+                'time' => $this->formatTime($lecTime->time ?? null),
+                'day' => $lecTime->day ?? null,
+                'room' => trim((string) ($lecRoom->Class_Name ?? '')),
+                'instructor_name' => trim((string) ($lecInstructor->Instructor_Name ?? '')),
+                'time_tut' => $this->formatTime($tutTime->time ?? null),
+                'day_tut' => $tutTime->day ?? null,
+                'room_tut' => trim((string) ($tutRoom->Class_Name ?? '')),
+                'instructor_name_tut' => trim((string) ($tutInstructor->Instructor_Name ?? '')),
+                'period' => $row->Period,
+                'period2' => $row->Period2,
+            ];
+        }
+
         foreach ($labRows as $row) {
-            $labTime = $connection->selectOne(
-                'select day, time, day_name from tim where id = ?',
-                [$row->Period]
-            );
-            $instructor = $row->Instructor_Ids
-                ? $connection->selectOne('select Instructor_Name from tbl_instructors where Instructor_ID = ?', [$row->Instructor_Ids])
-                : null;
-            $lab = $row->Lab_Id
-                ? $connection->selectOne('select LabName from tbl_labs where LabID = ?', [$row->Lab_Id])
-                : null;
-            $course = $connection->selectOne(
-                'select Course_Name from tbl_courses where Course_Code = ? and new_course_flag = 1',
-                [$row->Course_Code]
-            );
+            $labTime = $periods[$this->lookupKey($row->Period)] ?? null;
+            $instructor = $find($instructors, $row->Instructor_Ids);
+            $lab = $find($labs, $row->Lab_Id);
+            $course = $labCourses[$this->lookupKey($row->Course_Code)] ?? null;
 
             $dayKey = $labTime->day_name ?? 'Unscheduled';
 
             $days[$dayKey][] = [
                 'type' => 'lab',
-                'course_code' => trim($row->Course_Code),
-                'course_name' => trim($course->Course_Name ?? null),
-                'batch_year' => trim($row->Batch_Year),
+                'course_code' => trim((string) $row->Course_Code),
+                'course_name' => trim((string) ($course->Course_Name ?? '')),
+                'batch_year' => trim((string) $row->Batch_Year),
                 'stud_group' => match ((int) $row->Stud_Group) {
                     1 => 'A',
                     2 => 'B',
@@ -828,10 +925,10 @@ class ExternalDatabaseService
                     default => null,
                 },
                 'lab_groups' => $row->Lab_Groups,
-                'instructor_name' => trim($instructor->Instructor_Name ?? null),
+                'instructor_name' => trim((string) ($instructor->Instructor_Name ?? '')),
                 'time' => $this->formatTime($labTime->time ?? null),
                 'day' => $labTime->day ?? null,
-                'room' => trim($lab->LabName ?? null),
+                'room' => trim((string) ($lab->LabName ?? '')),
                 'faculty_code' => $row->Faculty_Code,
                 'major_code' => $row->Major_Code,
                 'period' => $row->Period,
@@ -1330,13 +1427,17 @@ class ExternalDatabaseService
         string $batch,
         int $ttid
     ): int {
-        return DB::connection('mysql_ott')
+        $deleted = DB::connection('mysql_ott')
             ->table('tbl_setting_timetable')
             ->where('Faculty_Code', $facultyCode)
             ->where('Major_Code', $majorCode)
             ->where('Batch_Year', $batch)
             ->where('TTID', $ttid)
             ->delete();
+
+        $this->flushTimetableCache();
+
+        return $deleted;
     }
 
     public function replaceTimetable(
@@ -1349,7 +1450,7 @@ class ExternalDatabaseService
 
         $connection = DB::connection('mysql_ott');
 
-        return $connection->transaction(function () use ($connection, $facultyCode, $majorCode, $batch, $ttid, $rows) {
+        $saved = $connection->transaction(function () use ($connection, $facultyCode, $majorCode, $batch, $ttid, $rows) {
 
             /*
             |--------------------------------------------------------------------------
@@ -1387,6 +1488,11 @@ class ExternalDatabaseService
 
             return count($rows);
         });
+
+        // After the commit, so students immediately get the new timetable
+        $this->flushTimetableCache();
+
+        return $saved;
     }
 
     //Timetable End
@@ -1397,6 +1503,8 @@ class ExternalDatabaseService
         DB::connection('mysql_ott')
             ->table($table)
             ->truncate();
+
+        $this->flushTimetableCache();
     }
 
     public function insertTable(string $table, Collection|array $data): void
@@ -1412,6 +1520,8 @@ class ExternalDatabaseService
         DB::connection('mysql_ott')
             ->table($table)
             ->insert($rows);
+
+        $this->flushTimetableCache();
     }
 
     public function upsertTable(
@@ -1446,6 +1556,8 @@ class ExternalDatabaseService
 
             $count += count($chunk);
         }
+
+        $this->flushTimetableCache();
 
         return $count;
     }
@@ -1489,7 +1601,7 @@ class ExternalDatabaseService
 
         try {
 
-            return $connection->transaction(function () use ($connection, $data) {
+            $result = $connection->transaction(function () use ($connection, $data) {
 
                 $facultyCode = (int) $data['faculty_code'];
                 $majorCode = (int) $data['major_code'];
@@ -1683,6 +1795,13 @@ class ExternalDatabaseService
                     'message' => count($rows) . ' timetable entries created successfully.',
                 ];
             });
+
+            // After the commit, so students immediately get the new timetable
+            if ($result['success'] ?? false) {
+                $this->flushTimetableCache();
+            }
+
+            return $result;
 
         } catch (\Throwable $e) {
 
