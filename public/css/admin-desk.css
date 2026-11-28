@@ -4407,3 +4407,62 @@ button,
     color: #8a7b7f;
     text-align: center;
 }
+
+/* =========================================================
+   Admin tables: alignment, buttons, campaigns layout
+   ========================================================= */
+
+/* DataTables right-aligns columns it detects as numbers/dates
+   (e.g. Student Index): keep everything left-aligned like the rest */
+.admin-content table.dataTable th.dt-type-numeric,
+.admin-content table.dataTable td.dt-type-numeric,
+.admin-content table.dataTable th.dt-type-date,
+.admin-content table.dataTable td.dt-type-date {
+    text-align: left !important;
+}
+
+.admin-content table.dataTable th.dt-type-numeric div.dt-column-header,
+.admin-content table.dataTable th.dt-type-date div.dt-column-header {
+    flex-direction: row !important;
+}
+
+/* One consistent small button inside tables (Send Now / Pause / Delete / Reset ...) */
+.admin-content .btn-sm {
+    display: inline-flex !important;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    height: 32px;
+    padding: 0 12px !important;
+    border: 1px solid transparent;
+    border-radius: 6px !important;
+    font-family: inherit;
+    font-size: 13px !important;
+    font-weight: 600;
+    line-height: 1 !important;
+    white-space: nowrap;
+    text-decoration: none;
+    cursor: pointer;
+    box-shadow: none;
+}
+
+.admin-content .btn-light.btn-sm {
+    border-color: #ddd3d2;
+}
+
+.admin-content table form {
+    margin: 0;
+}
+
+/* Campaign actions: buttons in a tidy row that wraps on small screens */
+.campaign-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+}
+
+/* Campaigns: create form and campaign list each take the full width */
+.notification-grid.campaigns-section {
+    grid-template-columns: minmax(0, 1fr);
+}
