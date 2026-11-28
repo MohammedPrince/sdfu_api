@@ -681,9 +681,7 @@ class StudentRepository
         */
 
         if (empty($timetable['days'])) {
-
             $timetable = null;
-
         }
 
         // Result Maintenance mode
