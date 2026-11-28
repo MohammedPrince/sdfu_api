@@ -71,7 +71,9 @@
             .map(function (th, index) {
                 const label = th.textContent.trim();
                 const cell = firstRow ? firstRow.children[index] : null;
-                return (label === '' || isActionCell(cell)) ? index : null;
+                const isActionLabel = /^(actions?|options?)$/i.test(label);
+                const optedOut = th.dataset.orderable === 'false';
+                return (label === '' || isActionLabel || optedOut || isActionCell(cell)) ? index : null;
             })
             .filter(function (index) { return index !== null; });
 
@@ -100,7 +102,8 @@
 
             // Keep the server's row order until the user clicks a header
             order: [],
-            ordering: isFull,
+            // Nothing to sort with fewer than two rows: hide the header arrows
+            ordering: isFull && rows.length > 1,
             searching: isFull && rows.length > 5,
             paging: needsPaging,
             info: needsPaging,

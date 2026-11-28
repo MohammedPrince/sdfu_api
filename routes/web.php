@@ -154,6 +154,9 @@ Route::prefix('admin')->name('admin.')->group(function () {
             Route::post('/notifications/campaigns/{campaign}/send-now', [ScheduledCampaignController::class, 'sendNow'])
                 ->name('notifications.campaigns.send');
 
+            Route::put('/notifications/campaigns/{campaign}', [ScheduledCampaignController::class, 'update'])
+                ->name('notifications.campaigns.update');
+
             Route::delete('/notifications/campaigns/{campaign}', [ScheduledCampaignController::class, 'destroy'])
                 ->name('notifications.campaigns.destroy');
 
@@ -179,6 +182,10 @@ Route::prefix('admin')->name('admin.')->group(function () {
 
             Route::get('/students', [MainController::class, 'students'])
                 ->name('students');
+
+            // Server-side data for the Students DataTable (must stay above /students/{studentId})
+            Route::get('/students/data', [MainController::class, 'studentsData'])
+                ->name('students.data');
 
             Route::get('/students/{studentId}', [MainController::class, 'showStudents'])
                 ->name('students.show');

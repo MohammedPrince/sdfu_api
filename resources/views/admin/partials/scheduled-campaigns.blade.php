@@ -2,6 +2,18 @@
     $groupNames = $templateGroups->keys();
     $weekdays = \App\Models\ScheduledCampaign::WEEKDAYS;
     $templateTypes = \App\Models\CampaignTemplate::TYPES;
+
+    // Set after a failed edit, so the form re-opens in edit mode
+    $editingCampaign = old('campaign_id') ? $campaigns->firstWhere('id', (int) old('campaign_id')) : null;
+
+    $editingData = $editingCampaign
+        ? [
+            'id' => $editingCampaign->id,
+            'name' => $editingCampaign->name,
+            'sent' => $editingCampaign->sent_count,
+            'url' => route('admin.notifications.campaigns.update', $editingCampaign),
+        ]
+        : null;
 @endphp
 
 {{-- =========================================================
@@ -14,20 +26,27 @@
          CREATE CAMPAIGN
          ===================================================== --}}
 
-    <div class="admin-card">
+    <div class="admin-card" id="campaign-form-card">
 
         <div class="admin-card-header">
             <div>
-                <h3>Scheduled Campaign</h3>
-                <p>
+                <h3 data-campaign-heading>Scheduled Campaign</h3>
+                <p data-campaign-intro>
                     Send the messages of a template set one by one, daily or weekly,
                     at a fixed time (Khartoum time). Example: Google Play testers, daily at 13:30 for 14 days.
                 </p>
             </div>
         </div>
 
-        <form method="POST" action="{{ route('admin.notifications.campaigns.store') }}" id="campaign-form">
+        <form method="POST" action="{{ route('admin.notifications.campaigns.store') }}" id="campaign-form"
+            data-store-url="{{ route('admin.notifications.campaigns.store') }}"
+            data-editing='@json($editingData)'
+            data-old-major="{{ old('major_code') }}">
             @csrf
+
+            {{-- Edit mode: the script enables these and points the form at the update route --}}
+            <input type="hidden" name="_method" value="PUT" data-edit-only disabled>
+            <input type="hidden" name="campaign_id" value="{{ old('campaign_id') }}" data-edit-only disabled>
 
             {{-- Campaign --}}
 
@@ -181,8 +200,14 @@
                 </div>
             </div>
 
+            <p class="campaign-edit-note" data-edit-note hidden></p>
+
             <div class="form-actions">
-                <button type="submit" class="btn-primary" {{ $groupNames->isEmpty() ? 'disabled' : '' }}>
+                <button type="button" class="btn btn-light" data-cancel-edit hidden>
+                    Cancel
+                </button>
+
+                <button type="submit" class="btn-primary" data-campaign-submit {{ $groupNames->isEmpty() ? 'disabled' : '' }}>
                     Schedule Campaign
                 </button>
             </div>
@@ -219,7 +244,29 @@
 
                 <tbody>
                     @forelse ($campaigns as $campaign)
-                        @php $nextSend = $campaign->nextSendAt(); @endphp
+                        @php
+                            $nextSend = $campaign->nextSendAt();
+
+                            // Everything the Edit button loads into the form
+                            $campaignEditData = [
+                                'id' => $campaign->id,
+                                'url' => route('admin.notifications.campaigns.update', $campaign),
+                                'name' => $campaign->name,
+                                'sent' => $campaign->sent_count,
+                                'template_group' => $campaign->template_group,
+                                'audience' => $campaign->audience,
+                                'student_indexes' => implode(', ', $campaign->student_indexes ?? []),
+                                'faculty_code' => $campaign->faculty_code,
+                                'major_code' => $campaign->major_code,
+                                'batch' => $campaign->batch,
+                                'semester' => $campaign->semester,
+                                'frequency' => $campaign->frequency,
+                                'weekday' => $campaign->weekday ?? 0,
+                                'start_date' => $campaign->start_date?->toDateString(),
+                                'send_time' => substr((string) $campaign->send_time, 0, 5),
+                                'total_sends' => $campaign->total_sends,
+                            ];
+                        @endphp
 
                         <tr>
                             <td>
@@ -256,6 +303,9 @@
 
                             <td>
                               <div class="campaign-actions">
+                                <button type="button" class="btn btn-light btn-sm"
+                                    data-edit-campaign='@json($campaignEditData)'>Edit</button>
+
                                 @if ($campaign->status === 'active')
                                     <form method="POST" action="{{ route('admin.notifications.campaigns.send', $campaign) }}"
                                         onsubmit="return confirm('Send today\'s message to this audience now?')">
@@ -323,14 +373,14 @@
             frequency.addEventListener('change', toggleFields);
             toggleFields();
 
-            // Load majors for the selected faculty
-            faculty.addEventListener('change', function () {
+            // Load majors for the selected faculty, optionally re-selecting one
+            function loadMajors(selected) {
                 major.innerHTML = '<option value="">All Majors</option>';
                 major.disabled = true;
 
-                if (!this.value || !window.adminMajorsUrl) return;
+                if (!faculty.value || !window.adminMajorsUrl) return;
 
-                fetch(`${window.adminMajorsUrl}/${encodeURIComponent(this.value)}`, {
+                fetch(`${window.adminMajorsUrl}/${encodeURIComponent(faculty.value)}`, {
                     headers: { 'Accept': 'application/json' }
                 })
                     .then(response => response.ok ? response.json() : Promise.reject(response.status))
@@ -339,12 +389,109 @@
                             const option = document.createElement('option');
                             option.value = item.major_code;
                             option.textContent = item.major_desc_e;
+                            option.selected = selected != null && String(item.major_code) === String(selected);
                             major.appendChild(option);
                         });
                         major.disabled = false;
                     })
                     .catch(error => console.error('Campaign majors loading error:', error));
+            }
+
+            faculty.addEventListener('change', function () {
+                loadMajors(null);
             });
+
+            /*
+            |------------------------------------------------------------------
+            | Edit mode: the create form is re-used for editing
+            |------------------------------------------------------------------
+            */
+            const card = document.getElementById('campaign-form-card');
+            const heading = card.querySelector('[data-campaign-heading]');
+            const intro = card.querySelector('[data-campaign-intro]');
+            const submit = form.querySelector('[data-campaign-submit]');
+            const cancel = form.querySelector('[data-cancel-edit]');
+            const note = form.querySelector('[data-edit-note]');
+            const editOnly = form.querySelectorAll('[data-edit-only]');
+            const campaignIdInput = form.querySelector('input[name="campaign_id"]');
+            const original = {
+                heading: heading.textContent,
+                intro: intro.textContent,
+                submit: submit.textContent,
+            };
+
+            function setField(name, value) {
+                const field = form.elements[name];
+                if (field) {
+                    field.value = value == null ? '' : value;
+                }
+            }
+
+            function enterEditMode(campaign) {
+                form.action = campaign.url;
+                editOnly.forEach(input => input.disabled = false);
+                campaignIdInput.value = campaign.id;
+
+                heading.textContent = 'Edit campaign';
+                intro.textContent = `Changing "${campaign.name}". Messages already sent stay counted.`;
+                submit.textContent = 'Save changes';
+                submit.disabled = false;
+                cancel.hidden = false;
+
+                note.textContent = campaign.sent > 0
+                    ? `${campaign.sent} message(s) already sent. Number of Sends must be more than ${campaign.sent} to keep it running.`
+                    : '';
+                note.hidden = !note.textContent;
+
+                card.classList.add('is-editing');
+            }
+
+            function exitEditMode() {
+                form.reset();
+                form.action = form.dataset.storeUrl;
+                editOnly.forEach(input => input.disabled = true);
+                campaignIdInput.value = '';
+
+                heading.textContent = original.heading;
+                intro.textContent = original.intro;
+                submit.textContent = original.submit;
+                cancel.hidden = true;
+                note.hidden = true;
+
+                card.classList.remove('is-editing');
+                toggleFields();
+                loadMajors(null);
+            }
+
+            document.querySelectorAll('[data-edit-campaign]').forEach(button => {
+                button.addEventListener('click', function () {
+                    const campaign = JSON.parse(button.dataset.editCampaign);
+
+                    ['name', 'template_group', 'audience', 'student_indexes', 'faculty_code', 'batch',
+                        'semester', 'frequency', 'weekday', 'start_date', 'send_time', 'total_sends']
+                        .forEach(name => setField(name, campaign[name]));
+
+                    enterEditMode(campaign);
+                    toggleFields();
+                    loadMajors(campaign.major_code);
+
+                    card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                    form.elements['name'].focus({ preventScroll: true });
+                });
+            });
+
+            cancel.addEventListener('click', exitEditMode);
+
+            // Validation failed while editing: the fields already hold the old input
+            const editing = form.dataset.editing ? JSON.parse(form.dataset.editing) : null;
+
+            if (editing) {
+                enterEditMode(editing);
+            }
+
+            if (faculty.value) {
+                loadMajors(form.dataset.oldMajor || null);
+            }
         });
     </script>
 @endpush

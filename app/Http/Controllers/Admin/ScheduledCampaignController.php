@@ -24,6 +24,70 @@ class ScheduledCampaignController extends Controller
 
     public function store(Request $request)
     {
+        $attributes = $this->campaignAttributes($request);
+
+        if (!is_array($attributes)) {
+            return $attributes;
+        }
+
+        ScheduledCampaign::create($attributes + [
+            'status' => ScheduledCampaign::STATUS_ACTIVE,
+            'created_by' => auth()->id(),
+        ]);
+
+        return redirect()
+            ->route('admin.notifications')
+            ->with('success', "Campaign \"{$attributes['name']}\" scheduled.");
+    }
+
+    /**
+     * Edit a campaign. Messages already sent stay counted, and today's
+     * message is never sent twice (last_sent_date is kept).
+     */
+    public function update(Request $request, ScheduledCampaign $campaign)
+    {
+        $attributes = $this->campaignAttributes($request, $campaign);
+
+        if (!is_array($attributes)) {
+            return $attributes;
+        }
+
+        $status = $campaign->status;
+
+        if ($attributes['total_sends'] <= $campaign->sent_count) {
+            // Shortened to what has already gone out: nothing left to send
+            $status = ScheduledCampaign::STATUS_COMPLETED;
+        } elseif ($status === ScheduledCampaign::STATUS_COMPLETED) {
+            // More sends added to a finished campaign: wait for an explicit Resume
+            $status = ScheduledCampaign::STATUS_PAUSED;
+        }
+
+        $campaign->update($attributes + ['status' => $status]);
+
+        $message = "Campaign \"{$campaign->name}\" updated.";
+
+        if ($status === ScheduledCampaign::STATUS_PAUSED && $campaign->wasChanged('status')) {
+            $message .= ' It has more messages to send now; press Resume to continue.';
+        }
+
+        return redirect()
+            ->route('admin.notifications')
+            ->with('success', $message);
+    }
+
+    /**
+     * Validates the campaign form and returns the columns to save,
+     * or a redirect back with errors.
+     */
+    private function campaignAttributes(Request $request, ?ScheduledCampaign $campaign = null): array|\Illuminate\Http\RedirectResponse
+    {
+        // A running campaign may keep its original (past) start date
+        $startDateRule = ['required', 'date'];
+
+        if (!$campaign || $request->input('start_date') !== $campaign->start_date?->toDateString()) {
+            $startDateRule[] = 'after_or_equal:yesterday';
+        }
+
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:255'],
             'template_group' => ['required', 'string', Rule::exists('campaign_templates', 'template_group')],
@@ -44,9 +108,11 @@ class ScheduledCampaignController extends Controller
                 ScheduledCampaign::FREQUENCY_WEEKLY,
             ])],
             'weekday' => ['required_if:frequency,weekly', 'nullable', 'integer', 'between:0,6'],
-            'start_date' => ['required', 'date', 'after_or_equal:yesterday'],
+            'start_date' => $startDateRule,
             'send_time' => ['required', 'date_format:H:i'],
             'total_sends' => ['required', 'integer', 'min:1', 'max:520'],
+        ], [
+            'start_date.after_or_equal' => 'The start date cannot be in the past.',
         ]);
 
         $audience = $validated['audience'];
@@ -72,7 +138,7 @@ class ScheduledCampaignController extends Controller
         $isGroup = $audience === ScheduledCampaign::AUDIENCE_GROUP;
         $isWeekly = $validated['frequency'] === ScheduledCampaign::FREQUENCY_WEEKLY;
 
-        ScheduledCampaign::create([
+        return [
             'name' => $validated['name'],
             'template_group' => $validated['template_group'],
             'audience' => $audience,
@@ -85,14 +151,8 @@ class ScheduledCampaignController extends Controller
             'weekday' => $isWeekly ? (int) $validated['weekday'] : null,
             'start_date' => $validated['start_date'],
             'send_time' => $validated['send_time'],
-            'total_sends' => $validated['total_sends'],
-            'status' => ScheduledCampaign::STATUS_ACTIVE,
-            'created_by' => auth()->id(),
-        ]);
-
-        return redirect()
-            ->route('admin.notifications')
-            ->with('success', "Campaign \"{$validated['name']}\" scheduled.");
+            'total_sends' => (int) $validated['total_sends'],
+        ];
     }
 
     public function toggle(ScheduledCampaign $campaign)

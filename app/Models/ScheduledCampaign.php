@@ -6,6 +6,30 @@ use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
+/**
+ * @property int $id
+ * @property string $name
+ * @property string $template_group
+ * @property string $audience
+ * @property array|null $student_indexes
+ * @property string|null $faculty_code
+ * @property string|null $major_code
+ * @property string|null $batch
+ * @property int|null $semester
+ * @property string $frequency
+ * @property int|null $weekday
+ * @property \Illuminate\Support\Carbon|null $start_date
+ * @property string $send_time
+ * @property string $timezone
+ * @property int $total_sends
+ * @property string $status
+ * @property int $sent_count
+ * @property \Illuminate\Support\Carbon|null $last_sent_date
+ * @property array|null $last_result
+ * @property int|null $created_by
+ * @property \Illuminate\Support\Carbon|null $created_at
+ * @property \Illuminate\Support\Carbon|null $updated_at
+ */
 class ScheduledCampaign extends Model
 {
     public const STATUS_ACTIVE = 'active';

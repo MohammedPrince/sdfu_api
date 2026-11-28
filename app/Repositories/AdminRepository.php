@@ -317,7 +317,65 @@ class AdminRepository
 
     public function getStudents(array $filters): LengthAwarePaginator
     {
+        $students = $this->studentsQuery($filters)
+            ->orderBy('name')
+            ->paginate(10, ['*'], 'students_page')
+            ->appends(request()->query());
 
+        $this->decorateStudents($students->items());
+
+        return $students;
+    }
+
+    /**
+     * Server-side page for the Students DataTable.
+     * The filter form narrows the set; the table search box narrows it further.
+     */
+    public function getStudentsTable(array $filters, string $search, int $start, int $length, string $orderBy, string $direction): array
+    {
+        $total = User::query()->where('role_id', Helper::STUDENT_ROLE)->count();
+
+        $query = $this->studentsQuery($filters)->withCount('tokens');
+
+        if ($search !== '') {
+            $like = '%' . addcslashes($search, '\\%_') . '%';
+
+            $query->where(function ($q) use ($like) {
+                $q->where('stud_index', 'like', $like)
+                    ->orWhere('name', 'like', $like)
+                    ->orWhere('email', 'like', $like);
+            });
+        }
+
+        $filtered = (clone $query)->count();
+
+        match ($orderBy) {
+            'faculty' => $query->orderBy('faculty_code', $direction),
+            'major' => $query->orderBy('major_code', $direction),
+            'batch' => $query->orderBy('batch', $direction),
+            'semester' => $query->orderBy('semester', $direction),
+            'status' => $query->orderBy('is_active', $direction),
+            'devices' => $query->orderBy('devices_count', $direction),
+            'last_activity' => $query->orderBy('devices_max_last_seen_at', $direction),
+            default => $query->orderBy('name', $direction),
+        };
+
+        $rows = $query->orderBy('id')->skip($start)->take($length)->get();
+
+        $this->decorateStudents($rows);
+
+        return [
+            'total' => $total,
+            'filtered' => $filtered,
+            'rows' => $rows,
+        ];
+    }
+
+    /**
+     * Students matching the filter form (search, faculty, major, batch, semester, status).
+     */
+    private function studentsQuery(array $filters): \Illuminate\Database\Eloquent\Builder
+    {
         $query = User::query()->where('role_id', Helper::STUDENT_ROLE)->withCount('devices')->withMax('devices', 'last_seen_at');
 
         /*
@@ -418,21 +476,14 @@ class AdminRepository
             );
         }
 
-        /*
-        |--------------------------------------------------------------------------
-        | Students
-        |--------------------------------------------------------------------------
-        */
+        return $query;
+    }
 
-        $students = $query
-            ->orderBy('name')
-            ->paginate(
-                10,
-                ['*'],
-                'students_page'
-            )
-            ->appends(request()->query());
-
+    /**
+     * Adds faculty / major names and account status to each student.
+     */
+    private function decorateStudents(iterable $students): void
+    {
         /*
         |--------------------------------------------------------------------------
         | Faculty / Major Data
@@ -453,7 +504,7 @@ class AdminRepository
         |--------------------------------------------------------------------------
         */
 
-        foreach ($students->items() as $student) {
+        foreach ($students as $student) {
 
             /*
             |--------------------------------------------------------------------------
@@ -493,8 +544,6 @@ class AdminRepository
 
             $student->account_status = $student->is_active ? 'Active' : 'Inactive';
         }
-
-        return $students;
     }
 
     // Students End

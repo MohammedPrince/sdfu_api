@@ -136,6 +136,11 @@ class AdminService
         return $this->adminRepository->getStudents($data);
     }
 
+    public function getStudentsTable(array $filters, string $search, int $start, int $length, string $orderBy, string $direction): array
+    {
+        return $this->adminRepository->getStudentsTable($filters, $search, $start, $length, $orderBy, $direction);
+    }
+
     public function getStudentBatches()
     {
         return $this->adminRepository->getStudentBatches();

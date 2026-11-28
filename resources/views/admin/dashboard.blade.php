@@ -85,16 +85,30 @@
     @endphp
 
     {{-- Welcome --}}
-    <div class="dashboard-welcome">
-        <h2>
-            Welcome back,
-            {{ auth()->user()->name ?? 'Administrator' }}
-        </h2>
+    <div class="dashboard-welcome-row">
 
-        <p>
-            Manage students, academic records and university services
-            from your administration dashboard.
-        </p>
+        <div class="dashboard-welcome">
+            <h2>
+                Welcome back,
+                {{ auth()->user()->name ?? 'Administrator' }}
+            </h2>
+
+            <p>
+                Manage students, academic records and university services
+                from your administration dashboard.
+            </p>
+        </div>
+
+        @if (\App\Helpers\Helper::canAccessAdminMenu('notifications'))
+            <a href="{{ route('admin.notifications') }}" class="btn btn-primary">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+                    stroke-linecap="round" aria-hidden="true">
+                    <path d="M12 5v14M5 12h14"></path>
+                </svg>
+                Send notification
+            </a>
+        @endif
+
     </div>
 
 
@@ -155,7 +169,7 @@
 
 
         {{-- System Status --}}
-        <div class="dashboard-card">
+        <div class="dashboard-card is-highlight">
             <div class="dashboard-card-icon">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
                     stroke-linejoin="round">
@@ -255,9 +269,9 @@
                         $isAvailable = $active > $inactive;
                     @endphp
                     @if ($isAvailable)
-                        <strong class="status-active">● Active</strong>
+                        <strong class="status-active">Active</strong>
                     @else
-                        <strong class="status-inactive">● Unavailable</strong>
+                        <strong class="status-inactive">Unavailable</strong>
                     @endif
                 </div>
 
@@ -269,9 +283,9 @@
                         $isAvailable = $resultActive > $resultInactive;
                     @endphp
                     @if ($isAvailable)
-                        <strong class="status-active">● Active</strong>
+                        <strong class="status-active">Active</strong>
                     @else
-                        <strong class="status-inactive">● Unavailable</strong>
+                        <strong class="status-inactive">Unavailable</strong>
                     @endif
                 </div>
 
@@ -283,9 +297,9 @@
                         $isAvailable = $timetableActive > $timetableInactive;
                     @endphp
                     @if ($isAvailable)
-                        <strong class="status-active">● Active</strong>
+                        <strong class="status-active">Active</strong>
                     @else
-                        <strong class="status-inactive">● Unavailable</strong>
+                        <strong class="status-inactive">Unavailable</strong>
                     @endif
                 </div>
 
@@ -297,9 +311,9 @@
                         $isAvailable = $feeActive > $feeInactive;
                     @endphp
                     @if ($isAvailable)
-                        <strong class="status-active">● Active</strong>
+                        <strong class="status-active">Active</strong>
                     @else
-                        <strong class="status-inactive">● Unavailable</strong>
+                        <strong class="status-inactive">Unavailable</strong>
                     @endif
                 </div>
 

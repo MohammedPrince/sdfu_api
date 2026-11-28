@@ -45,17 +45,51 @@
 
 
         {{-- =========================================================
-             NOTIFICATION CARDS
+             TABS
+             Re-open the tab whose form failed validation.
              ========================================================= --}}
 
-        <div class="notification-grid">
+        @php
+            $initialTab = match (true) {
+                old('audience') !== null || old('frequency') !== null => 'campaigns',
+                old('sequence') !== null => 'templates',
+                old('student_index') !== null => 'students',
+                old('faculty_code') !== null => 'group',
+                default => '',
+            };
+        @endphp
+
+        <div class="admin-tabs" role="tablist" aria-label="Notification tools" data-tabs
+            data-initial-tab="{{ $initialTab }}">
+
+            <button type="button" class="admin-tab" role="tab" id="tab-group" aria-controls="panel-group"
+                data-tab="group" aria-selected="true">Academic group</button>
+
+            <button type="button" class="admin-tab" role="tab" id="tab-students" aria-controls="panel-students"
+                data-tab="students" aria-selected="false" tabindex="-1">Selected students</button>
+
+            <button type="button" class="admin-tab" role="tab" id="tab-campaigns" aria-controls="panel-campaigns"
+                data-tab="campaigns" aria-selected="false" tabindex="-1">Scheduled campaigns</button>
+
+            <button type="button" class="admin-tab" role="tab" id="tab-templates" aria-controls="panel-templates"
+                data-tab="templates" aria-selected="false" tabindex="-1">Templates</button>
+
+        </div>
+
+
+        {{-- =========================================================
+             NOTIFICATION CARDS + PHONE PREVIEW
+             ========================================================= --}}
+
+        <div class="notification-grid has-preview" data-tab-group="group students">
 
 
             {{-- =====================================================
-                 LEFT: PUSH TO ALL STUDENTS
+                 PUSH TO ALL STUDENTS
                  ===================================================== --}}
 
-            <div class="admin-card">
+            <div class="admin-card admin-tab-panel" role="tabpanel" id="panel-group" aria-labelledby="tab-group"
+                data-tab-panel="group" data-preview-title="#title" data-preview-body="#body">
 
                 <div class="admin-card-header">
 
@@ -224,7 +258,7 @@
 
                             <div class="form-group">
 
-                                <label for="student_index">
+                                <label for="notification_type">
                                     Notification Type
                                 </label>
 
@@ -292,10 +326,12 @@
 
 
             {{-- =====================================================
-                 RIGHT: PUSH TO ONE STUDENT
+                 PUSH TO SELECTED STUDENTS
                  ===================================================== --}}
 
-            <div class="admin-card">
+            <div class="admin-card admin-tab-panel" role="tabpanel" id="panel-students"
+                aria-labelledby="tab-students" data-tab-panel="students" data-preview-title="#one_title"
+                data-preview-body="#one_body" hidden>
 
                 <div class="admin-card-header">
 
@@ -348,14 +384,14 @@
 
                             <div class="form-group">
 
-                                <label for="student_index">
+                                <label for="one_notification_type">
                                     Notification Type
                                 </label>
 
-                                <select name="notification_type" id="notification_type" class="form-control" required>
+                                <select name="notification_type" id="one_notification_type" class="form-control" required>
 
                                     <option value="">Select Type</option>
-                                    <option value="General">Announcement</option>
+                                    <option value="general">Announcement</option>
                                     <option value="timetable">Timetable</option>
                                     <option value="result">Result</option>
                                     <option value="fees">Fees</option>
@@ -434,10 +470,56 @@
 
             </div>
 
+
+            {{-- =====================================================
+                 PHONE PREVIEW (follows the open form)
+                 ===================================================== --}}
+
+            <aside class="admin-card notification-preview" aria-label="Notification preview">
+
+                <h3>Preview on phone</h3>
+
+                <div class="notification-preview-screen">
+
+                    <div class="notification-preview-card">
+
+                        <img src="{{ asset('images/logo.png') }}" alt="">
+
+                        <div class="notification-preview-body">
+
+                            <div class="notification-preview-meta">
+                                <span>STUDENT DESK</span>
+                                <span>now</span>
+                            </div>
+
+                            <strong data-preview-out="title">Notification title</strong>
+
+                            <p data-preview-out="body">Your message will appear here.</p>
+
+                        </div>
+
+                    </div>
+
+                </div>
+
+                <p class="notification-preview-hint">
+                    Long messages are cut off on the lock screen; students see the full text in the app.
+                </p>
+
+            </aside>
+
         </div>
 
 
-        @include('admin.partials.scheduled-campaigns')
+        <div class="admin-tab-panel" role="tabpanel" id="panel-campaigns" aria-labelledby="tab-campaigns"
+            data-tab-panel="campaigns" hidden>
+            @include('admin.partials.scheduled-campaigns')
+        </div>
+
+        <div class="admin-tab-panel" role="tabpanel" id="panel-templates" aria-labelledby="tab-templates"
+            data-tab-panel="templates" hidden>
+            @include('admin.partials.campaign-templates')
+        </div>
 
 
         {{-- =========================================================
@@ -511,13 +593,6 @@
 
         </div>
 
-
-        {{-- =========================================================
-             CAMPAIGN TEMPLATES
-             ========================================================= --}}
-
-        @include('admin.partials.campaign-templates')
-
     </div>
 
 
@@ -531,6 +606,128 @@
         </script>
 
         <script src="{{ asset('js/admin/script.js') }}"></script>
+
+        {{-- Tabs + live phone preview --}}
+        <script>
+            document.addEventListener('DOMContentLoaded', function () {
+
+                const tabList = document.querySelector('[data-tabs]');
+
+                if (!tabList) {
+                    return;
+                }
+
+                const tabs = Array.from(tabList.querySelectorAll('[data-tab]'));
+                const panels = Array.from(document.querySelectorAll('[data-tab-panel]'));
+                const groups = Array.from(document.querySelectorAll('[data-tab-group]'));
+                const storageKey = 'admin.notifications.tab';
+                const names = tabs.map(tab => tab.dataset.tab);
+
+                const previewTitle = document.querySelector('[data-preview-out="title"]');
+                const previewBody = document.querySelector('[data-preview-out="body"]');
+                let unbindPreview = function () {};
+
+                function bindPreview(panel) {
+                    unbindPreview();
+
+                    const titleInput = panel && panel.dataset.previewTitle
+                        ? document.querySelector(panel.dataset.previewTitle) : null;
+                    const bodyInput = panel && panel.dataset.previewBody
+                        ? document.querySelector(panel.dataset.previewBody) : null;
+
+                    if (!titleInput || !bodyInput || !previewTitle || !previewBody) {
+                        return;
+                    }
+
+                    const render = function () {
+                        previewTitle.textContent = titleInput.value.trim() || 'Notification title';
+                        previewBody.textContent = bodyInput.value.trim() || 'Your message will appear here.';
+                    };
+
+                    titleInput.addEventListener('input', render);
+                    bodyInput.addEventListener('input', render);
+                    render();
+
+                    unbindPreview = function () {
+                        titleInput.removeEventListener('input', render);
+                        bodyInput.removeEventListener('input', render);
+                    };
+                }
+
+                function activate(name, focusTab) {
+                    if (!names.includes(name)) {
+                        name = names[0];
+                    }
+
+                    tabs.forEach(function (tab) {
+                        const selected = tab.dataset.tab === name;
+                        tab.setAttribute('aria-selected', selected ? 'true' : 'false');
+                        tab.tabIndex = selected ? 0 : -1;
+                        if (selected && focusTab) {
+                            tab.focus();
+                        }
+                    });
+
+                    panels.forEach(function (panel) {
+                        panel.hidden = panel.dataset.tabPanel !== name;
+                    });
+
+                    groups.forEach(function (group) {
+                        group.hidden = !group.dataset.tabGroup.split(' ').includes(name);
+                    });
+
+                    bindPreview(panels.find(panel => panel.dataset.tabPanel === name));
+
+                    // Re-measure DataTables that were hidden while their tab was closed
+                    if (typeof DataTable !== 'undefined') {
+                        try {
+                            DataTable.tables({ visible: true, api: true }).columns.adjust().responsive.recalc();
+                        } catch (error) {
+                            // No visible tables, or Responsive not loaded
+                        }
+                    }
+
+                    try {
+                        sessionStorage.setItem(storageKey, name);
+                    } catch (error) {
+                        // Storage unavailable (private mode) — tab just won't be remembered
+                    }
+                }
+
+                tabs.forEach(function (tab, index) {
+                    tab.addEventListener('click', function () {
+                        activate(tab.dataset.tab, false);
+                    });
+
+                    tab.addEventListener('keydown', function (event) {
+                        let next = null;
+
+                        if (event.key === 'ArrowRight') next = (index + 1) % tabs.length;
+                        if (event.key === 'ArrowLeft') next = (index - 1 + tabs.length) % tabs.length;
+                        if (event.key === 'Home') next = 0;
+                        if (event.key === 'End') next = tabs.length - 1;
+
+                        if (next !== null) {
+                            event.preventDefault();
+                            activate(tabs[next].dataset.tab, true);
+                        }
+                    });
+                });
+
+                // Validation errors win, then the tab used last in this browser tab
+                let initial = tabList.dataset.initialTab;
+
+                if (!initial) {
+                    try {
+                        initial = sessionStorage.getItem(storageKey) || '';
+                    } catch (error) {
+                        initial = '';
+                    }
+                }
+
+                activate(initial || names[0], false);
+            });
+        </script>
 
         {{-- DataTables is loaded in the admin layout; this table is server-side --}}
 

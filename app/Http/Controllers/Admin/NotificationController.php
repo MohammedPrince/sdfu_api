@@ -82,7 +82,8 @@ class NotificationController extends Controller
                 'message' => '<span class="notification-body" title="' . e($body) . '">'
                     . e(Str::limit($body, 60)) . '</span>',
 
-                'type' => '<span class="notification-type">' . e(ucfirst($notification->type ?? 'general')) . '</span>',
+                'type' => '<span class="notification-type" data-type="' . e(strtolower($notification->type ?? 'general')) . '">'
+                    . e(ucfirst(strtolower($notification->type ?? 'general'))) . '</span>',
 
                 'status' => $notification->read_at
                     ? '<span class="notification-status read">Read</span>'

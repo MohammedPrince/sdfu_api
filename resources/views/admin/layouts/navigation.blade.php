@@ -20,7 +20,7 @@
     $canManagePermissions = (int) $user->role_id === 1 && strtolower(trim($user->username ?? '')) === 'prince';
 @endphp
 
-<nav class="admin-sidebar">
+<nav class="admin-sidebar" id="adminSidebar" aria-label="Admin menu">
 
     {{-- ========================================================= --}}
     {{-- BRAND --}}
@@ -377,14 +377,11 @@
 
             </div>
 
-        </div>
-
-
         <form method="POST" action="{{ url('/admin/logout') }}">
 
             @csrf
 
-            <button type="submit" class="admin-logout-button">
+            <button type="submit" class="admin-logout-button" aria-label="Sign out" title="Sign out">
 
                 <svg viewBox="0 0 24 24" fill="none">
 
@@ -404,6 +401,8 @@
             </button>
 
         </form>
+
+        </div>
 
     </div>
 

@@ -7,7 +7,9 @@ use App\Http\Controllers\Controller;
 use App\Models\SystemSetting;
 use App\Models\User;
 use App\Services\AdminService;
+use Carbon\Carbon;
 use Illuminate\Validation\Rule;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
@@ -352,6 +354,76 @@ class MainController extends Controller
             'filters'
         ));
     }
+    /**
+     * Server-side data for the Students DataTable.
+     * The filter form values arrive as filters[...]; DataTables sends paging, search and order.
+     */
+    public function studentsData(Request $request): JsonResponse
+    {
+        $filters = [
+            'search' => trim((string) $request->input('filters.search', '')),
+            'faculty_code' => $request->input('filters.faculty_code'),
+            'major_code' => $request->input('filters.major_code'),
+            'batch' => $request->input('filters.batch'),
+            'semester' => $request->input('filters.semester'),
+            'status' => $request->input('filters.status'),
+        ];
+
+        $start = max(0, (int) $request->input('start', 0));
+        $length = min(100, max(1, (int) $request->input('length', 10)));
+        $search = trim((string) $request->input('search.value', ''));
+        $direction = $request->input('order.0.dir') === 'desc' ? 'desc' : 'asc';
+
+        // Column index sent by DataTables -> sortable field (same order as the table headers)
+        $columns = ['student', 'faculty', 'major', 'batch', 'semester', 'status', 'devices', 'last_activity', 'actions'];
+        $orderBy = $columns[(int) $request->input('order.0.column', 0)] ?? 'student';
+
+        $result = $this->adminService->getStudentsTable($filters, $search, $start, $length, $orderBy, $direction);
+
+        $data = $result['rows']->map(function (User $student) {
+
+            $lastSeen = $student->devices_max_last_seen_at
+                ? Carbon::parse($student->devices_max_last_seen_at)
+                : null;
+
+            return [
+                'student' => '<div class="student-table-info"><div>'
+                    . '<strong>' . e($student->name) . '</strong>'
+                    . '<span>' . e($student->stud_index) . '</span>'
+                    . ($student->email ? '<small>' . e($student->email) . '</small>' : '')
+                    . '</div></div>',
+
+                'faculty' => '<span class="student-academic-name">' . e($student->faculty_desc_e) . '</span>',
+
+                'major' => '<span class="student-academic-name">' . e($student->major_desc_e) . '</span>',
+
+                'batch' => e($student->batch),
+
+                'semester' => e($student->semester),
+
+                'status' => $student->account_active
+                    ? '<span class="status-badge active">Active</span>'
+                    : '<span class="status-badge inactive">Disabled</span>',
+
+                'devices' => '<span class="student-device-count">' . (int) $student->devices_count . '</span>',
+
+                'last_activity' => $lastSeen
+                    ? '<div class="student-last-activity"><strong>' . $lastSeen->format('d M Y')
+                        . '</strong><span>' . $lastSeen->format('h:i A') . '</span></div>'
+                    : '<span class="student-never">Never</span>',
+
+                'actions' => view('admin.partials.student-actions', ['student' => $student])->render(),
+            ];
+        })->values();
+
+        return response()->json([
+            'draw' => (int) $request->input('draw', 0),
+            'recordsTotal' => $result['total'],
+            'recordsFiltered' => $result['filtered'],
+            'data' => $data,
+        ]);
+    }
+
     public function showStudents(string $studentId)
     {
         $id = base64_decode($studentId, true);

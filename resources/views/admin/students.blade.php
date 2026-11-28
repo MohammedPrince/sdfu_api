@@ -269,338 +269,125 @@
 
                 </div>
 
-                <div class="table-responsive">
-                    {{-- Student Search --}}
-                    <div class="students-table-toolbar">
+                {{-- Server-side DataTable: filters above + search box below apply to all students --}}
+                <div class="table-responsive students-datatable-wrapper">
 
-                        <div class="students-search">
-
-                           
-
-                            <input type="search" id="studentSearch" class="form-control"
-                                placeholder="Search by Student Index..." autocomplete="off" spellcheck="false">
-
-                         
-
-                        </div>
-
-                        <div class="students-search-info">
-                            <span id="studentSearchCount"></span>
-                        </div>
-
-                    </div>
-
-                    <table class="settings-table students-table" data-datatable="paginated">
+                    <table id="studentsTable" data-datatable="custom"
+                        class="settings-table students-table display nowrap" style="width:100%">
 
                         <thead>
-
                             <tr>
-
-                                <th>Student</th>
-
-                                <th>Faculty</th>
-
-                                <th>Major</th>
-
-                                <th>Batch</th>
-
-                                <th>Semester</th>
-
-                                <th>API</th>
-
-                                <th>Reset PWD</th>
-
-                                <th>Devices</th>
-
-                                <th>Last Activity</th>
-
-                                <th>DEL</th>
-
-                                <th>View</th>
-
-                                <th>Logout</th>
-
+                                <th data-priority="1">Student</th>
+                                <th data-priority="6">Faculty</th>
+                                <th data-priority="5">Major</th>
+                                <th data-priority="7">Batch</th>
+                                <th data-priority="8">Semester</th>
+                                <th data-priority="4">API</th>
+                                <th data-priority="9">Devices</th>
+                                <th data-priority="10">Last Activity</th>
+                                <th data-priority="2">Actions</th>
                             </tr>
-
                         </thead>
 
-                        <tbody>
-
-                            @forelse($students as $student)
-                                <tr data-student-index="{{ strtolower(trim($student->stud_index)) }}">
-
-                                    {{-- Student --}}
-                                    <td>
-
-                                        <div class="student-table-info">
-
-
-                                            <div>
-
-                                                <strong>
-                                                    {{ $student->name }}
-                                                </strong>
-
-                                                <span>
-                                                    {{ $student->stud_index }}
-                                                </span>
-
-                                                @if ($student->email)
-                                                    <small>
-                                                        {{ $student->email }}
-                                                    </small>
-                                                @endif
-
-                                            </div>
-
-                                        </div>
-
-                                    </td>
-
-
-                                    {{-- Faculty --}}
-                                    <td>
-
-                                        <span class="student-academic-name">
-                                            {{ $student->faculty_desc_e ?? $student->faculty_code }}
-                                        </span>
-
-                                    </td>
-
-                                    {{-- Major --}}
-                                    <td>
-
-                                        <span class="student-academic-name">
-                                            {{ $student->major_desc_e ?? $student->major_code }}
-                                        </span>
-
-                                    </td>
-
-
-                                    {{-- Batch --}}
-                                    <td>
-                                        {{ $student->batch }}
-                                    </td>
-
-
-                                    {{-- Semester --}}
-                                    <td>
-                                        {{ $student->semester }}
-                                    </td>
-
-
-                                    {{-- API Status --}}
-                                    <td>
-
-                                        @if ($student->account_active)
-                                            <span class="status-badge active">
-                                                Active
-                                            </span>
-                                        @else
-                                            <span class="status-badge inactive">
-                                                Disabled
-                                            </span>
-                                        @endif
-
-                                    </td>
-
-                                    {{-- Rest Password --}}
-                                    <td>
-                                        <form
-                                            action="{{ route('admin.students.reset-password', base64_encode($student->id)) }}"
-                                            method="POST"
-                                            onsubmit="return confirm('Are you sure you want to reset the password for this student?');">
-                                            @csrf
-                                            <button type="submit" class="btn btn-sm btn-danger">Reset</button>
-                                        </form>
-                                    </td>
-
-                                    {{-- Devices --}}
-                                    <td>
-
-                                        <span class="student-device-count">
-
-                                            {{ $student->devices_count }}
-
-                                        </span>
-
-                                    </td>
-
-                                    {{-- Last FCM Activity --}}
-                                    <td>
-
-                                        @if ($student->devices_max_last_seen_at)
-                                            @php
-                                                $lastSeen = \Carbon\Carbon::parse($student->devices_max_last_seen_at);
-                                            @endphp
-
-                                            <div class="student-last-activity">
-
-                                                <strong>
-                                                    {{ $lastSeen->format('d M Y') }}
-                                                </strong>
-
-                                                <span>
-                                                    {{ $lastSeen->format('h:i A') }}
-                                                </span>
-
-                                            </div>
-                                        @else
-                                            <span class="student-never">
-                                                Never
-                                            </span>
-                                        @endif
-
-                                    </td>
-
-                                    {{-- DEL Account --}}
-                                    <td>
-                                        <form method="POST"
-                                            action="{{ route('admin.students.status', base64_encode($student->id)) }}"
-                                            style="display:inline;"
-                                            onsubmit="return confirm('{{ $student->is_active
-                                                ? 'Are you sure you want to DELETE this account?'
-                                                : 'Are you sure you want to RESTORE this account?' }}');">
-
-                                            @csrf
-                                            @method('PATCH')
-
-                                            @if ($student->is_active)
-                                                <button type="submit" class="btn btn-sm btn-danger">
-                                                    DELETE
-                                                </button>
-                                            @else
-                                                <button type="submit" class="btn btn-sm btn-success">
-                                                    RESTORE
-                                                </button>
-                                            @endif
-
-                                        </form>
-                                    </td>
-
-
-                                    {{-- View --}}
-                                    <td>
-
-                                        <a href="{{ route('admin.students.show', base64_encode($student->id)) }}"><button
-                                                class="btn-primary btn-view-timetable">View</button></a>
-
-                                    </td>
-
-                                    {{-- Force Logout --}}
-                                    <td>
-                                        @if ($student->tokens()->exists())
-                                            <form method="POST"
-                                                action="{{ route('admin.students.logout', base64_encode($student->id)) }}"
-                                                style="display:inline;"
-                                                onsubmit="return confirm('Are you sure you want to force logout this student from all devices?');">
-
-                                                @csrf
-                                                @method('PATCH')
-
-                                                <button type="submit" class="btn btn-sm btn-danger">
-                                                    Logout
-                                                </button>
-
-                                            </form>
-                                        @else
-                                            <span class="status-badge active">Logged Out</span>
-                                        @endif
-                                    </td>
-
-                                </tr>
-
-                            @empty
-
-                                <tr>
-
-                                    <td colspan="12" class="students-empty" id="noStudentsFound"
-                                        style="display:none;">
-                                        No students found.
-                                    </td>
-
-                                </tr>
-                            @endforelse
-
-                        </tbody>
+                        <tbody></tbody>
 
                     </table>
 
                 </div>
 
-                <div style="display: flex; justify-content: center; align-items: center; margin: 20px 0;">
+                <div class="students-bulk-actions">
                     <form method="POST" action="{{ route('admin.students.forceLogoutAll') }}"
                         onsubmit="return confirm('Are you sure you want to force logout ALL student accounts from all devices?');">
 
                         @csrf
                         @method('PATCH')
 
-                        <button type="submit" class="btn btn-sm btn-danger">
+                        <button type="submit" class="btn btn-danger">
                             Force Logout All Accounts
                         </button>
 
                     </form>
-
-
-
                 </div>
-
-                {{-- Pagination --}}
-                @if ($students->hasPages())
-                    @php
-                        $activityPaginator = $students;
-                        $startPage = max(1, $activityPaginator->currentPage() - 1);
-                        $endPage = min($activityPaginator->lastPage(), $activityPaginator->currentPage() + 1);
-                    @endphp
-
-                    <div class="pagination-wrapper report-pagination">
-                        <p class="report-pagination-summary">
-                            Showing {{ $activityPaginator->firstItem() }} to {{ $activityPaginator->lastItem() }} of
-                            {{ $activityPaginator->total() }} results
-                        </p>
-
-                        <nav aria-label="Recent student activity pagination">
-                            <ul class="report-pagination-list">
-                                <li>
-                                    @if ($activityPaginator->onFirstPage())
-                                        <span class="is-disabled" aria-disabled="true">Previous</span>
-                                    @else
-                                        <a href="{{ $activityPaginator->previousPageUrl() }}" rel="prev">Previous</a>
-                                    @endif
-                                </li>
-
-                                @foreach ($activityPaginator->getUrlRange($startPage, $endPage) as $page => $url)
-                                    <li>
-                                        @if ($page === $activityPaginator->currentPage())
-                                            <span class="is-active" aria-current="page">{{ $page }}</span>
-                                        @else
-                                            <a href="{{ $url }}">{{ $page }}</a>
-                                        @endif
-                                    </li>
-                                @endforeach
-
-                                <li>
-                                    @if ($activityPaginator->hasMorePages())
-                                        <a href="{{ $activityPaginator->nextPageUrl() }}" rel="next">Next</a>
-                                    @else
-                                        <span class="is-disabled" aria-disabled="true">Next</span>
-                                    @endif
-                                </li>
-                            </ul>
-                        </nav>
-                    </div>
-                @endif
 
             </div>
 
         </div>
 
         @push('scripts')
-            <script src="{{ asset('js/admin/datatable.js') }}"></script>
             <script>
                 window.adminMajorsUrl = @json(url('/admin/manage/majors'));
             </script>
 
             <script src="{{ asset('js/admin/script.js') }}"></script>
+
+            <script>
+                document.addEventListener('DOMContentLoaded', function () {
+
+                    const tableElement = document.getElementById('studentsTable');
+
+                    if (!tableElement || typeof DataTable === 'undefined') {
+                        return;
+                    }
+
+                    // Show load errors (e.g. expired session) in the console instead of an alert
+                    DataTable.ext.errMode = 'none';
+
+                    // Filter form values the page was opened with
+                    const filters = @json($filters);
+
+                    const table = new DataTable(tableElement, {
+                        serverSide: true,
+                        processing: true,
+                        responsive: true,
+                        autoWidth: false,
+                        searchDelay: 400,
+                        pageLength: 10,
+                        lengthMenu: [10, 25, 50, 100],
+                        order: [[0, 'asc']],
+
+                        ajax: {
+                            url: @json(route('admin.students.data')),
+                            data: function (params) {
+                                params.filters = filters;
+                            },
+                        },
+
+                        columns: [
+                            { data: 'student' },
+                            { data: 'faculty' },
+                            { data: 'major' },
+                            { data: 'batch' },
+                            { data: 'semester' },
+                            { data: 'status' },
+                            { data: 'devices' },
+                            { data: 'last_activity' },
+                            { data: 'actions', orderable: false, searchable: false },
+                        ],
+
+                        layout: {
+                            topStart: 'search',
+                            topEnd: 'pageLength',
+                            bottomStart: 'info',
+                            bottomEnd: 'paging',
+                        },
+
+                        language: {
+                            search: '',
+                            searchPlaceholder: 'Search by index, name or email...',
+                            lengthMenu: '_MENU_ per page',
+                            info: 'Showing _START_ to _END_ of _TOTAL_ students',
+                            infoEmpty: 'No students',
+                            infoFiltered: '(filtered from _MAX_)',
+                            emptyTable: 'No students match these filters.',
+                            zeroRecords: 'No students found.',
+                            processing: 'Loading...',
+                        },
+                    });
+
+                    table.on('error.dt', function (event, settings, techNote, message) {
+                        console.error('Students table error:', message);
+                    });
+                });
+            </script>
         @endpush
     @endsection
