@@ -909,8 +909,8 @@ class Helper
         $dumpData,
         $studentHelper,
         ExternalDatabaseService $externalDatabase,
-        $platform = null,
-        $currentAppVersion = null,
+        $platform,
+        $currentAppVersion,
         $apiType
     ) {
         $appVersion = [];
@@ -1087,25 +1087,20 @@ class Helper
     }
 
 
-    public static function getFacultyAndMajorNames(int|string $faculty_code, int|string $major_code, ExternalDatabaseService $externalDatabase): array
+    public static function getFacultyAndMajorNames(int|string|null $faculty_code, int|string|null $major_code, ExternalDatabaseService $externalDatabase): array
     {
-
-        // Cache faculty name for 24 hours
-        $faculty = Cache::remember(
+        // Names almost never change: cache for 24 hours (TTL is in seconds).
+        // memo() also keeps them in memory for the rest of this request.
+        $faculty = Cache::memo()->remember(
             'faculty_name_' . $faculty_code,
-            1440,
-            function () use ($faculty_code, $externalDatabase) {
-                return $externalDatabase->getFacultyName($faculty_code);
-            }
+            now()->addDay(),
+            fn() => $externalDatabase->getFacultyName($faculty_code)
         );
 
-        // Cache major name for 24 hours
-        $major = Cache::remember(
+        $major = Cache::memo()->remember(
             'major_name_' . $major_code,
-            1440,
-            function () use ($major_code, $externalDatabase) {
-                return $externalDatabase->getMajorName($major_code);
-            }
+            now()->addDay(),
+            fn() => $externalDatabase->getMajorName($major_code)
         );
 
         return [
@@ -1121,58 +1116,43 @@ class Helper
             return null;
         }
 
+        // Built straight from the user Sanctum already loaded for this request.
+        // (Previously cached for 24h in the database cache store, which cost
+        // 3 extra queries per request and could serve a stale semester/group.)
         $user = Auth::user();
 
-        $cacheKey = 'student_data:' . $user->id;
-
-        // Check if data already exists in Laravel cache
-        $cached = Cache::has($cacheKey);
-
-        $data = Cache::remember(
-            $cacheKey,
-            now()->addHours(24),
-            function () use ($user) {
-                return [
-                    'id' => $user->id,
-                    'stud_id' => $user->stud_index,
-                    'stud_full_name' => $user->name,
-
-                    'faculty_code' => $user->faculty_code,
-                    'major_code' => $user->major_code,
-
-                    'faculty' => Helper::getFacultyAndMajorNames(
-                        $user->faculty_code,
-                        $user->major_code,
-                        app(ExternalDatabaseService::class)
-                    )['faculty'],
-
-                    'major' => Helper::getFacultyAndMajorNames(
-                        $user->faculty_code,
-                        $user->major_code,
-                        app(ExternalDatabaseService::class)
-                    )['major'],
-
-                    'batch' => $user->batch,
-                    'semester' => $user->semester,
-
-                    'phone' => $user->phone ?? null,
-                    'email' => $user->email ?? null,
-                    'gender' => $user->gender ?? null,
-
-                    'role_id' => $user->role_id ?? null,
-                    'stud_group' => $user->stud_group ?? null,
-                ];
-            }
+        $names = Helper::getFacultyAndMajorNames(
+            $user->faculty_code,
+            $user->major_code,
+            app(ExternalDatabaseService::class)
         );
 
-        // Always check is_active from database
-        $data['is_active'] = (bool) User::whereKey($user->id)->value('is_active');
+        return [
+            'id' => $user->id,
+            'stud_id' => $user->stud_index,
+            'stud_full_name' => $user->name,
 
-        // true = data came from existing cache
-        // false = cache was empty and data was created now
-        $data['cached'] = $cached;
+            'faculty_code' => $user->faculty_code,
+            'major_code' => $user->major_code,
 
-        return $data;
+            'faculty' => $names['faculty'],
+            'major' => $names['major'],
+
+            'batch' => $user->batch,
+            'semester' => $user->semester,
+
+            'phone' => $user->phone ?? null,
+            'email' => $user->email ?? null,
+            'gender' => $user->gender ?? null,
+
+            'role_id' => $user->role_id ?? null,
+            'stud_group' => $user->stud_group ?? null,
+
+            'is_active' => (bool) $user->is_active,
+
+            // Kept for API compatibility (mainData exposes it); no cache is involved any more
+            'cached' => false,
+        ];
     }
 
     public static function authenticatedUser()

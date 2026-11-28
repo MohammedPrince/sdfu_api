@@ -24,6 +24,11 @@ return Application::configure(basePath: dirname(__DIR__))
 
         ]);
 
+        // Smaller API responses: compact JSON + gzip when the app accepts it
+        $middleware->api(append: [
+            \App\Http\Middleware\CompactJsonResponse::class,
+        ]);
+
 
     })
     ->withExceptions(function (Exceptions $exceptions) {
