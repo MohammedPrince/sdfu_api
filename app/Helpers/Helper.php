@@ -1090,14 +1090,17 @@ class Helper
     public static function getFacultyAndMajorNames(int|string|null $faculty_code, int|string|null $major_code, ExternalDatabaseService $externalDatabase): array
     {
         // Names almost never change: cache for 24 hours (TTL is in seconds).
-        // memo() also keeps them in memory for the rest of this request.
-        $faculty = Cache::memo()->remember(
+        // A static array keeps them in memory for the rest of this request
+        // (works on every Laravel version, unlike Cache::memo()).
+        static $names = [];
+
+        $faculty = $names['faculty_name_' . $faculty_code] ??= Cache::remember(
             'faculty_name_' . $faculty_code,
             now()->addDay(),
             fn() => $externalDatabase->getFacultyName($faculty_code)
         );
 
-        $major = Cache::memo()->remember(
+        $major = $names['major_name_' . $major_code] ??= Cache::remember(
             'major_name_' . $major_code,
             now()->addDay(),
             fn() => $externalDatabase->getMajorName($major_code)
