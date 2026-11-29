@@ -582,6 +582,7 @@
                             <th data-priority="7">Type</th>
                             <th data-priority="5">Status</th>
                             <th data-priority="4">Sent At</th>
+                            <th data-priority="2" data-orderable="false">Actions</th>
                         </tr>
                     </thead>
 
@@ -765,6 +766,7 @@
                         { data: 'type' },
                         { data: 'status' },
                         { data: 'sent_at' },
+                        { data: 'actions', orderable: false, searchable: false },
                     ],
 
                     layout: {
@@ -789,6 +791,64 @@
 
                 table.on('error.dt', function (event, settings, techNote, message) {
                     console.error('Pushed notifications table error:', message);
+                });
+
+                // Delete (one student) / Delete for all (every recipient of that send).
+                // Delegated on the wrapper so it also works inside Responsive child rows.
+                const deleteUrl = @json(route('admin.notifications.destroy', ['notification' => '__ID__']));
+                const csrfToken = document.querySelector('meta[name="csrf-token"]')?.content || '';
+                const countOut = document.querySelector('.notifications-count strong');
+                const countLabel = document.querySelector('.notifications-count span');
+
+                tableElement.closest('.notification-history-wrapper').addEventListener('click', async function (event) {
+                    const button = event.target.closest('[data-delete-notification]');
+
+                    if (!button) {
+                        return;
+                    }
+
+                    const forAll = button.dataset.scope === 'send';
+                    const question = forAll
+                        ? 'Delete this message for EVERY student who received it in the same send?\nIt will also disappear from their app.'
+                        : 'Delete this notification for this student?\nIt will also disappear from their app.';
+
+                    if (!window.confirm(question)) {
+                        return;
+                    }
+
+                    button.disabled = true;
+
+                    try {
+                        const response = await fetch(deleteUrl.replace('__ID__', button.dataset.deleteNotification), {
+                            method: 'DELETE',
+                            headers: {
+                                'X-CSRF-TOKEN': csrfToken,
+                                'Accept': 'application/json',
+                                'Content-Type': 'application/json',
+                            },
+                            body: JSON.stringify({ scope: forAll ? 'send' : 'one' }),
+                        });
+
+                        if (!response.ok) {
+                            throw new Error('HTTP ' + response.status);
+                        }
+
+                        const result = await response.json();
+
+                        if (countOut) {
+                            countOut.textContent = Number(result.total).toLocaleString();
+                        }
+                        if (countLabel) {
+                            countLabel.textContent = result.total === 1 ? 'Notification' : 'Notifications';
+                        }
+
+                        // Stay on the current page
+                        table.ajax.reload(null, false);
+                    } catch (error) {
+                        console.error('Delete notification failed:', error);
+                        window.alert('Could not delete the notification. Please refresh the page and try again.');
+                        button.disabled = false;
+                    }
                 });
 
                 // Numeric keyboard on phones for the index search box

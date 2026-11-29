@@ -613,6 +613,18 @@ body.admin-page {
     font-size: 13px;
 }
 
+/* Pushed notifications: Delete / Delete for all */
+.admin-page .notification-actions {
+    display: flex;
+    flex-wrap: nowrap;
+    gap: 6px;
+}
+
+.admin-page .notification-actions button:disabled {
+    opacity: .55;
+    cursor: wait;
+}
+
 .admin-page .btn-table-action {
     display: inline-flex;
     align-items: center;
