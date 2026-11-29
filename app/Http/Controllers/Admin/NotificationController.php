@@ -3,9 +3,14 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Models\CampaignTemplate;
+use App\Models\Notification;
+use App\Models\ScheduledCampaign;
 use App\Services\AdminService;
 use App\Services\FirebaseNotificationService;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Str;
 
 class NotificationController extends Controller
 {
@@ -19,17 +24,84 @@ class NotificationController extends Controller
 
     }
 
-
     public function index()
     {
         $faculties = $this->adminService->getFaculties();
         $batches = $this->adminService->getBatches();
+        // Rows are loaded by the DataTable from data(); only the count is needed here
+        $notificationsTotal = Notification::count();
+
+        $campaigns = ScheduledCampaign::query()->latest()->get();
+        $templateGroups = CampaignTemplate::query()
+            ->orderBy('template_group')
+            ->orderBy('sequence')
+            ->get()
+            ->groupBy('template_group');
+
         return view('admin.notifications', compact(
             'faculties',
-            'batches'
+            'batches',
+            'notificationsTotal',
+            'campaigns',
+            'templateGroups'
         ));
     }
 
+    /**
+     * Server-side data for the Pushed Notifications DataTable.
+     */
+    public function data(Request $request): JsonResponse
+    {
+        $start = max(0, (int) $request->input('start', 0));
+        $length = min(100, max(1, (int) $request->input('length', 10)));
+        $search = trim((string) $request->input('search.value', ''));
+        $direction = $request->input('order.0.dir') === 'asc' ? 'asc' : 'desc';
+
+        // Column index sent by DataTables -> sortable field (same order as the table headers)
+        $columns = ['student', 'student_index', 'title', 'message', 'type', 'status', 'sent_at'];
+        $orderBy = $columns[(int) $request->input('order.0.column', 6)] ?? 'sent_at';
+
+        $result = $this->adminService->getPushedNotificationsTable($search, $start, $length, $direction, $orderBy);
+
+        $data = $result['rows']->map(function (Notification $notification) {
+
+            $user = $notification->user;
+            $body = (string) $notification->body;
+
+            return [
+                'student' => $user
+                    ? '<strong>' . e($user->name ?? 'Student') . '</strong>'
+                    : '<span class="notification-deleted-user">Student account removed</span>',
+
+                'student_index' => $user
+                    ? '<span class="notification-student-index">' . e($user->stud_index) . '</span>'
+                    : '<span class="notification-muted">—</span>',
+
+                'title' => '<strong class="notification-title">' . e($notification->title) . '</strong>',
+
+                'message' => '<span class="notification-body" title="' . e($body) . '">'
+                    . e(Str::limit($body, 60)) . '</span>',
+
+                'type' => '<span class="notification-type" data-type="' . e(strtolower($notification->type ?? 'general')) . '">'
+                    . e(ucfirst(strtolower($notification->type ?? 'general'))) . '</span>',
+
+                'status' => $notification->read_at
+                    ? '<span class="notification-status read">Read</span>'
+                    : '<span class="notification-status unread">Unread</span>',
+
+                'sent_at' => '<div class="notification-date"><strong>'
+                    . $notification->created_at->format('d M Y') . '</strong><span>'
+                    . $notification->created_at->format('h:i A') . '</span></div>',
+            ];
+        })->values();
+
+        return response()->json([
+            'draw' => (int) $request->input('draw', 0),
+            'recordsTotal' => $result['total'],
+            'recordsFiltered' => $result['filtered'],
+            'data' => $data,
+        ]);
+    }
 
     /**
      * Push notification to all students
@@ -64,6 +136,12 @@ class NotificationController extends Controller
                 'max:12',
             ],
 
+            'notification_type' => [
+                'required',
+                'string',
+                'max:100',
+            ],
+
             'title' => [
                 'required',
                 'string',
@@ -89,12 +167,13 @@ class NotificationController extends Controller
 
             semester: (int) $validated['semester'],
 
+            notification_type: $validated['notification_type'],
+
             title: $validated['title'],
 
             body: $validated['body'],
 
         );
-
 
         return redirect()
             ->route('admin.notifications')
@@ -111,8 +190,13 @@ class NotificationController extends Controller
     public function pushToOne(Request $request)
     {
         $validated = $request->validate([
-
             'student_index' => [
+                'required',
+                'string',
+                'max:2000',
+            ],
+
+            'notification_type' => [
                 'required',
                 'string',
                 'max:100',
@@ -129,44 +213,64 @@ class NotificationController extends Controller
                 'string',
                 'max:2000',
             ],
-
         ]);
 
+        // Convert comma-separated indexes into a clean unique array
+        $studentIndexes = collect(
+            preg_split('/[\s,]+/', $validated['student_index'])
+        )
+            ->map(fn($index) => trim($index))
+            ->filter()
+            ->unique()
+            ->values()
+            ->all();
 
-        $sent = $this->firebaseNotificationService->sendToStudentIndex(
-
-            studentIndex: $validated['student_index'],
-
-            title: $validated['title'],
-
-            body: $validated['body'],
-
-        );
-
-
-        if (!$sent) {
-
+        if (empty($studentIndexes)) {
             return redirect()
                 ->route('admin.notifications')
                 ->withErrors([
-                    'student_index' =>
-                        'Student not found or no active device is registered for this student.',
+                    'student_index' => 'Please enter at least one student index.',
                 ])
                 ->withInput();
         }
 
+        $result = $this->firebaseNotificationService->sendToStudentIndexes(
+            studentIndexes: $studentIndexes,
+            notification_type: $validated['notification_type'],
+            title: $validated['title'],
+            body: $validated['body'],
+        );
+
+        if ($result['sent_students'] === 0) {
+            return redirect()
+                ->route('admin.notifications')
+                ->withErrors([
+                    'student_index' =>
+                        'No matching students with active registered devices were found.',
+                ])
+                ->withInput();
+        }
+
+        $message = sprintf(
+            'Notification sent successfully to %d student(s).',
+            $result['sent_students']
+        );
+
+        if ($result['not_found'] > 0) {
+            $message .= sprintf(
+                ' %d student index(es) were not found or have no active device.',
+                $result['not_found']
+            );
+        }
 
         return redirect()
             ->route('admin.notifications')
-            ->with(
-                'success',
-                'Notification sent successfully to the student.'
-            );
+            ->with('success', $message);
     }
 
     public function testFirebase()
     {
-        $token = 'ctlbPtcVSIuiZ1s_DkHUlj:APA91bGX7mYfc7ZsSe5KJ_OHiDq6inTEQF_MK7ok6IuzAarFj20nsn50Wb1KgPyU5WcwbE2a6SiAK2_WtskUYS3K41DaCt_bFZL7FY9xct9EDLx6WDKmu68';
+        $token = '';
 
         $sent = $this->firebaseNotificationService->sendTestToken(
             $token,

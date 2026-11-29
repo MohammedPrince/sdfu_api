@@ -3,6 +3,8 @@
 use App\Http\Controllers\Admin\AuthController;
 use App\Http\Controllers\Admin\MainController;
 use App\Http\Controllers\Admin\NotificationController;
+use App\Http\Controllers\Admin\ScheduledCampaignController;
+use App\Http\Controllers\Admin\AdminPermissionController;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Route;
 
@@ -19,6 +21,8 @@ Route::get('/clear', function () {
 
 //Home
 Route::get('/', [MainController::class, 'index']);
+Route::get('/privacy-policy', [MainController::class, 'privacyPolicy'])->name('privacy-policy');
+Route::get('/test_connection', [MainController::class, 'testConnection']);
 
 Route::prefix('admin')->name('admin.')->group(function () {
 
@@ -26,7 +30,6 @@ Route::prefix('admin')->name('admin.')->group(function () {
         Route::get('/', [AuthController::class, 'showLogin'])->name('login');
         Route::post('/login', [AuthController::class, 'login'])->name('login.submit');
     });
-
 
     /*
     |--------------------------------------------------------------------------
@@ -36,20 +39,266 @@ Route::prefix('admin')->name('admin.')->group(function () {
 
     Route::middleware('admin')->group(function () {
 
-        Route::get('/dashboard', [MainController::class, 'dashboard'])->name('dashboard');
-        Route::get('/manage', [MainController::class, 'manageApplication'])->name('manage');
-        Route::post('/manage', [MainController::class, 'updateApplication'])->name('manage.update');
 
-        Route::get('/notifications', [NotificationController::class, 'index'])->name('notifications');
-        Route::post('/notifications/push', [NotificationController::class, 'pushToGroup'])->name('notifications.push');
-        Route::post('/notifications/push-one', [NotificationController::class, 'pushToOne'])->name('notifications.push.one');
+        Route::middleware('admin.permissions')->group(function () {
 
-        Route::get('/notifications/test', [NotificationController::class, 'testFirebase']);
+            Route::get('/users', [AdminPermissionController::class, 'manageUser'])
+                ->name('users');
 
-        //Get majors based of faculty_code. JS
+            Route::post('/users', [AdminPermissionController::class, 'storeUser'])
+                ->name('users.store');
+
+            Route::put('/users/{userId}', [AdminPermissionController::class, 'updateUser'])
+                ->name('users.update');
+
+            Route::delete('/users/{userId}', [AdminPermissionController::class, 'deleteUser'])
+                ->name('users.destroy');
+
+        });
+
+        /*
+        |--------------------------------------------------------------------------
+        | User Permissions
+        |--------------------------------------------------------------------------
+        | Only role_id = 1 AND username = prince
+        |--------------------------------------------------------------------------
+        */
+
+        Route::middleware('admin.permissions')->group(function () {
+
+            Route::get('/permissions', [AdminPermissionController::class, 'index'])
+                ->name('permissions');
+
+            Route::post('/permissions/{userId}', [AdminPermissionController::class, 'update'])
+                ->name('permissions.update');
+
+        });
+
+
+        /*
+        |--------------------------------------------------------------------------
+        | Dashboard
+        |--------------------------------------------------------------------------
+        */
+
+        Route::middleware('menu:dashboard')->group(function () {
+
+            Route::get('/dashboard', [MainController::class, 'dashboard'])
+                ->name('dashboard');
+
+        });
+
+
+        /*
+        |--------------------------------------------------------------------------
+        | Manage Application
+        |--------------------------------------------------------------------------
+        */
+
+        Route::middleware('menu:manage_application')->group(function () {
+
+            Route::post(
+                '/manage/app-version',
+                [MainController::class, 'storeAppVersion']
+            )->name('manage.app-version.store');
+
+            Route::put(
+                '/manage/app-version/{id}',
+                [MainController::class, 'updateAppVersion']
+            )->name('manage.app-version.update');
+
+
+            Route::delete(
+                '/manage/app-version/{id}',
+                [MainController::class, 'deleteAppVersion']
+            )->name('manage.app-version.delete');
+
+            Route::get('/manage', [MainController::class, 'manageApplication'])
+                ->name('manage');
+
+            Route::post('/manage', [MainController::class, 'updateApplication'])
+                ->name('manage.update');
+
+        });
+
+
+        /*
+        |--------------------------------------------------------------------------
+        | Notifications
+        |--------------------------------------------------------------------------
+        */
+
+        Route::middleware('menu:notifications')->group(function () {
+
+            Route::get('/notifications', [NotificationController::class, 'index'])
+                ->name('notifications');
+
+            Route::post('/notifications/push', [NotificationController::class, 'pushToGroup'])
+                ->name('notifications.push');
+
+            Route::post('/notifications/push-one', [NotificationController::class, 'pushToOne'])
+                ->name('notifications.push.one');
+
+            Route::get('/notifications/data', [NotificationController::class, 'data'])
+                ->name('notifications.data');
+
+            Route::get('/notifications/test', [NotificationController::class, 'testFirebase']);
+
+            // Scheduled campaigns (daily / weekly notifications from template sets)
+            Route::post('/notifications/campaigns', [ScheduledCampaignController::class, 'store'])
+                ->name('notifications.campaigns.store');
+
+            Route::post('/notifications/campaigns/{campaign}/toggle', [ScheduledCampaignController::class, 'toggle'])
+                ->name('notifications.campaigns.toggle');
+
+            Route::post('/notifications/campaigns/{campaign}/send-now', [ScheduledCampaignController::class, 'sendNow'])
+                ->name('notifications.campaigns.send');
+
+            Route::put('/notifications/campaigns/{campaign}', [ScheduledCampaignController::class, 'update'])
+                ->name('notifications.campaigns.update');
+
+            Route::delete('/notifications/campaigns/{campaign}', [ScheduledCampaignController::class, 'destroy'])
+                ->name('notifications.campaigns.destroy');
+
+            Route::post('/notifications/templates', [ScheduledCampaignController::class, 'storeTemplate'])
+                ->name('notifications.templates.store');
+
+            Route::put('/notifications/templates/{template}', [ScheduledCampaignController::class, 'updateTemplate'])
+                ->name('notifications.templates.update');
+
+            Route::delete('/notifications/templates/{template}', [ScheduledCampaignController::class, 'destroyTemplate'])
+                ->name('notifications.templates.destroy');
+
+        });
+
+
+        /*
+        |--------------------------------------------------------------------------
+        | Students
+        |--------------------------------------------------------------------------
+        */
+
+        Route::middleware('menu:students')->group(function () {
+
+            Route::get('/students', [MainController::class, 'students'])
+                ->name('students');
+
+            // Server-side data for the Students DataTable (must stay above /students/{studentId})
+            Route::get('/students/data', [MainController::class, 'studentsData'])
+                ->name('students.data');
+
+            Route::get('/students/{studentId}', [MainController::class, 'showStudents'])
+                ->name('students.show');
+
+            Route::patch('/students/{studentId}/status', [MainController::class, 'updateStudentAccountStatus'])
+                ->name('students.status');
+
+            Route::post('/students/{studentId}/reset-password', [MainController::class, 'resetPassword'])
+                ->name('students.reset-password');
+
+            Route::patch('/students/{studentId}/logout', [MainController::class, 'forceLogout'])
+                ->name('students.logout');
+
+            Route::patch('/students/logout-all', [MainController::class, 'forceLogoutAll'])
+                ->name('students.forceLogoutAll');
+
+        });
+
+
+        /*
+        |--------------------------------------------------------------------------
+        | Reports
+        |--------------------------------------------------------------------------
+        */
+
+        Route::middleware('menu:reports')->group(function () {
+
+            Route::get('/reports', [MainController::class, 'reports'])
+                ->name('reports');
+
+        });
+
+
+        /*
+        |--------------------------------------------------------------------------
+        | Pull Timetable
+        |--------------------------------------------------------------------------
+        */
+
+        Route::middleware('menu:pull_timetable')->group(function () {
+
+            Route::get('/timetable', [MainController::class, 'manageTimeTable'])
+                ->name('timetable');
+
+            Route::post('/timetable/fetch', [MainController::class, 'fetchTimetable'])
+                ->name('timetable.fetch');
+
+            Route::post('/timetable/server/config', [MainController::class, 'saveServerConfig'])
+                ->name('timetable.server.config');
+
+        });
+
+
+        /*
+        |--------------------------------------------------------------------------
+        | Create / Edit / View Timetable
+        |--------------------------------------------------------------------------
+        */
+
+        Route::middleware('menu:create_timetable')->group(function () {
+
+            Route::get('/timetable/create', [MainController::class, 'createTimeTable'])
+                ->name('timetable.create');
+
+            Route::post('/timetable/create', [MainController::class, 'storeTimeTable'])
+                ->name('timetable.store');
+
+            Route::get('/timetable/display', [MainController::class, 'displayTimeTable'])
+                ->name('timetable.display');
+
+            Route::get(
+                '/timetable/edit/{faculty_code}/{major_code}/{batch}/{ttid}/{type}',
+                [MainController::class, 'editTimeTable']
+            )->name('timetable.edit');
+
+            Route::put(
+                '/timetable/edit/{faculty_code}/{major_code}/{batch}/{ttid}',
+                [MainController::class, 'updateTimeTable']
+            )->name('timetable.update');
+
+            Route::delete(
+                '/timetable/{faculty_code}/{major_code}/{batch}/{ttid}',
+                [MainController::class, 'deleteTimeTable']
+            )->name('timetable.delete');
+
+            Route::get(
+                '/timetable/print/{faculty_code}/{major_code}/{batch}/{ttid}',
+                [MainController::class, 'printTimeTable']
+            )->name('timetable.print');
+
+            Route::get(
+                '/timetable/courses',
+                [MainController::class, 'getTimetableCourses']
+            )->name('timetable.courses');
+
+        });
+
+        /*
+        |--------------------------------------------------------------------------
+        | JS For Faculty, Major and Batch
+        |--------------------------------------------------------------------------
+        */
+
         Route::get('/manage/majors/{faculty_code}', [MainController::class, 'getMajors'])->name('manage.majors');
 
-        Route::post('/logout', [AuthController::class, 'logout'])->name('logout');
+        /*
+        |--------------------------------------------------------------------------
+        | Logout
+        |--------------------------------------------------------------------------
+        */
+
+        Route::post('/logout', [AuthController::class, 'logout'])
+            ->name('logout');
 
     });
 

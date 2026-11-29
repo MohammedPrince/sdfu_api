@@ -24,11 +24,14 @@ class FirebaseNotificationService
      */
     public function sendToStudentIndex(
         string $studentIndex,
+        string $notification_type,
         string $title,
         string $body,
-        string $type = 'general',
         array $data = []
     ): bool {
+
+
+        $type = $notification_type;
 
         $user = User::where('stud_index', $studentIndex)->where('role_id', 2)->first();
 
@@ -71,11 +74,14 @@ class FirebaseNotificationService
         string $majorCode,
         string $batch,
         int $semester,
+        string $notification_type,
         string $title,
         string $body,
-        string $type = 'general',
+
         array $data = []
     ): int {
+
+        $type = $notification_type;
 
         $users = User::where('role_id', 2)
             ->where('faculty_code', $facultyCode)
@@ -143,6 +149,76 @@ class FirebaseNotificationService
 
 
         return $users->count();
+    }
+
+
+    /**
+     * Store and push a notification to a list of students.
+     * Works in chunks of 500 (FCM multicast limit), so it is safe for
+     * "all students" broadcasts.
+     *
+     * @return array{students:int, with_device:int, success:int, failed:int}
+     */
+    public function sendToUsers(
+        Collection $users,
+        string $notification_type,
+        string $title,
+        string $body,
+        array $data = []
+    ): array {
+
+        $result = [
+            'students' => $users->count(),
+            'with_device' => 0,
+            'success' => 0,
+            'failed' => 0,
+        ];
+
+        if ($users->isEmpty()) {
+            return $result;
+        }
+
+        $now = now();
+        $encodedData = json_encode($data);
+
+        foreach ($users->chunk(500) as $chunk) {
+
+            // Store in-app notification for every student (bulk insert)
+            Notification::insert(
+                $chunk->map(fn(User $user) => [
+                    'user_id' => $user->id,
+                    'title' => $title,
+                    'body' => $body,
+                    'type' => $notification_type,
+                    'data' => $encodedData,
+                    'created_at' => $now,
+                    'updated_at' => $now,
+                ])->values()->all()
+            );
+
+            $devices = UserDevice::whereIn('user_id', $chunk->pluck('id'))
+                ->where('is_active', true)
+                ->whereNotNull('fcm_token')
+                ->get();
+
+            $result['with_device'] += $devices->pluck('user_id')->unique()->count();
+
+            foreach ($devices->chunk(500) as $deviceChunk) {
+
+                $sendResult = $this->sendToDevices(
+                    $deviceChunk,
+                    $title,
+                    $body,
+                    $notification_type,
+                    $data
+                );
+
+                $result['success'] += $sendResult['success'];
+                $result['failed'] += $sendResult['failed'];
+            }
+        }
+
+        return $result;
     }
 
 
@@ -311,7 +387,10 @@ class FirebaseNotificationService
                 $body
             );
 
-            $message = CloudMessage::withTarget('token', $token)
+            // firebase-php 8 removed CloudMessage::withTarget(); support both 7 and 8
+            $message = (method_exists(CloudMessage::class, 'withToken')
+                    ? CloudMessage::new()->withToken($token)
+                    : CloudMessage::withTarget('token', $token))
                 ->withNotification($notification)
                 ->withData([
                     'type' => 'test',
@@ -330,7 +409,119 @@ class FirebaseNotificationService
                 'message' => $e->getMessage(),
             ]);
 
+            //dd('FCM test failed: ' . $e->getMessage());
+
             return false;
         }
+    }
+
+    public function sendToStudentIndexes(
+        array $studentIndexes,
+        string $notification_type,
+        string $title,
+        string $body,
+        array $data = []
+    ): array {
+
+        $sentStudents = 0;
+        $notFound = 0;
+        $totalSuccess = 0;
+        $totalFailed = 0;
+
+        foreach ($studentIndexes as $studentIndex) {
+
+            $result = $this->sendToStudentIndexResult(
+                studentIndex: $studentIndex,
+                notification_type: $notification_type,
+                title: $title,
+                body: $body,
+                data: $data
+            );
+
+            if ($result['sent']) {
+                $sentStudents++;
+            } else {
+                $notFound++;
+            }
+
+            $totalSuccess += $result['success'];
+            $totalFailed += $result['failed'];
+        }
+
+        return [
+            'sent_students' => $sentStudents,
+            'not_found' => $notFound,
+            'success' => $totalSuccess,
+            'failed' => $totalFailed,
+        ];
+    }
+    private function sendToStudentIndexResult(
+        string $studentIndex,
+        string $notification_type,
+        string $title,
+        string $body,
+        array $data = []
+    ): array {
+
+        $type = $notification_type;
+
+        $user = User::where('stud_index', $studentIndex)
+            ->where('role_id', 2)
+            ->first();
+
+        if (!$user) {
+            Log::warning('FCM: Student not found', [
+                'student_index' => $studentIndex,
+            ]);
+
+            return [
+                'sent' => false,
+                'success' => 0,
+                'failed' => 0,
+            ];
+        }
+
+        $devices = UserDevice::where('user_id', $user->id)
+            ->where('is_active', true)
+            ->whereNotNull('fcm_token')
+            ->get();
+
+        if ($devices->isEmpty()) {
+
+            Log::warning('FCM: No active device for student', [
+                'student_index' => $studentIndex,
+                'user_id' => $user->id,
+            ]);
+
+            return [
+                'sent' => false,
+                'success' => 0,
+                'failed' => 0,
+            ];
+        }
+
+        // Store notification in database
+        $this->storeNotification(
+            $user,
+            $title,
+            $body,
+            $type,
+            $data
+        );
+
+        // Send to all active devices belonging to this student
+        $sendResult = $this->sendToDevices(
+            $devices,
+            $title,
+            $body,
+            $type,
+            $data
+        );
+
+        return [
+            'sent' => $sendResult['success'] > 0,
+            'success' => $sendResult['success'],
+            'failed' => $sendResult['failed'],
+        ];
     }
 }

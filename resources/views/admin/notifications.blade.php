@@ -10,131 +10,231 @@
 
     <div class="manage-page">
 
-        {{-- Success Message --}}
+        {{-- =========================================================
+             SUCCESS MESSAGE
+             ========================================================= --}}
+
         @if (session('success'))
             <div class="alert alert-success">
                 {{ session('success') }}
             </div>
         @endif
 
-        {{-- Error Message --}}
+
+        {{-- =========================================================
+             ERROR MESSAGE
+             ========================================================= --}}
+
         @if ($errors->any())
+
             <div class="alert alert-danger">
+
                 <ul>
+
                     @foreach ($errors->all() as $error)
-                        <li>{{ $error }}</li>
+                        <li>
+                            {{ $error }}
+                        </li>
                     @endforeach
+
                 </ul>
+
             </div>
+
         @endif
 
 
-        {{-- ========================================================= --}}
-        {{-- NOTIFICATION CARDS --}}
-        {{-- ========================================================= --}}
+        {{-- =========================================================
+             TABS
+             Re-open the tab whose form failed validation.
+             ========================================================= --}}
 
-        <div class="notification-grid">
+        @php
+            $initialTab = match (true) {
+                old('audience') !== null || old('frequency') !== null => 'campaigns',
+                old('sequence') !== null => 'templates',
+                old('student_index') !== null => 'students',
+                old('faculty_code') !== null => 'group',
+                default => '',
+            };
+        @endphp
 
-            {{-- ===================================================== --}}
-            {{-- LEFT: PUSH TO ALL STUDENTS --}}
-            {{-- ===================================================== --}}
+        <div class="admin-tabs" role="tablist" aria-label="Notification tools" data-tabs
+            data-initial-tab="{{ $initialTab }}">
 
-            <div class="admin-card">
+            <button type="button" class="admin-tab" role="tab" id="tab-group" aria-controls="panel-group"
+                data-tab="group" aria-selected="true">Academic group</button>
+
+            <button type="button" class="admin-tab" role="tab" id="tab-students" aria-controls="panel-students"
+                data-tab="students" aria-selected="false" tabindex="-1">Selected students</button>
+
+            <button type="button" class="admin-tab" role="tab" id="tab-campaigns" aria-controls="panel-campaigns"
+                data-tab="campaigns" aria-selected="false" tabindex="-1">Scheduled campaigns</button>
+
+            <button type="button" class="admin-tab" role="tab" id="tab-templates" aria-controls="panel-templates"
+                data-tab="templates" aria-selected="false" tabindex="-1">Templates</button>
+
+        </div>
+
+
+        {{-- =========================================================
+             NOTIFICATION CARDS + PHONE PREVIEW
+             ========================================================= --}}
+
+        <div class="notification-grid has-preview" data-tab-group="group students">
+
+
+            {{-- =====================================================
+                 PUSH TO ALL STUDENTS
+                 ===================================================== --}}
+
+            <div class="admin-card admin-tab-panel" role="tabpanel" id="panel-group" aria-labelledby="tab-group"
+                data-tab-panel="group" data-preview-title="#title" data-preview-body="#body">
 
                 <div class="admin-card-header">
+
                     <div>
-                        <h3>Push to All Students</h3>
+
+                        <h3>
+                            Push to All Students
+                        </h3>
 
                         <p>
                             Send a notification to all students matching the selected
                             faculty, major, batch and semester.
                         </p>
+
                     </div>
+
                 </div>
 
+
                 <form method="POST" action="{{ route('admin.notifications.push') }}">
+
                     @csrf
+
+
+                    {{-- =================================================
+                         ACADEMIC GROUP
+                         ================================================= --}}
 
                     <div class="settings-section">
 
-                        <h4>Academic Group</h4>
+                        <h4>
+                            Academic Group
+                        </h4>
+
 
                         <div class="form-grid">
 
+
                             {{-- Faculty --}}
+
                             <div class="form-group">
+
                                 <label for="faculty_code">
                                     Faculty
                                 </label>
 
+
                                 <select name="faculty_code" id="faculty_code" class="form-control" required>
+
                                     <option value="">
                                         Select Faculty
                                     </option>
 
+
                                     @foreach ($faculties as $faculty)
                                         <option value="{{ $faculty->faculty_code }}"
                                             {{ old('faculty_code') == $faculty->faculty_code ? 'selected' : '' }}>
+
                                             {{ $faculty->faculty_desc_e }}
+
                                         </option>
                                     @endforeach
+
                                 </select>
+
                             </div>
 
 
                             {{-- Major --}}
+
                             <div class="form-group">
+
                                 <label for="major_code">
                                     Major
                                 </label>
 
+
                                 <select name="major_code" id="major_code" class="form-control" required disabled>
+
                                     <option value="">
                                         Select Major
                                     </option>
+
                                 </select>
+
                             </div>
 
 
                             {{-- Batch --}}
+
                             <div class="form-group">
+
                                 <label for="batch">
                                     Batch
                                 </label>
 
+
                                 <select name="batch" id="batch" class="form-control" required>
+
                                     <option value="">
                                         Select Batch
                                     </option>
 
+
                                     @foreach ($batches as $batch)
                                         <option value="{{ $batch->batch }}"
                                             {{ old('batch') == $batch->batch ? 'selected' : '' }}>
+
                                             {{ $batch->batch }}
+
                                         </option>
                                     @endforeach
+
                                 </select>
+
                             </div>
 
 
                             {{-- Semester --}}
+
                             <div class="form-group">
+
                                 <label for="semester">
                                     Semester
                                 </label>
 
+
                                 <select name="semester" id="semester" class="form-control" required>
+
                                     <option value="">
                                         Select Semester
                                     </option>
 
-                                    @for ($semester = 1; $semester <= 12; $semester++)
+
+                                    @for ($semester = 1; $semester <= 10; $semester++)
                                         <option value="{{ $semester }}"
                                             {{ old('semester') == $semester ? 'selected' : '' }}>
+
                                             {{ $semester }}
+
                                         </option>
                                     @endfor
+
                                 </select>
+
                             </div>
 
                         </div>
@@ -142,30 +242,65 @@
                     </div>
 
 
-                    {{-- Notification --}}
+                    {{-- =================================================
+                         NOTIFICATION
+                         ================================================= --}}
+
                     <div class="settings-section">
 
-                        <h4>Notification</h4>
+                        <h4>
+                            Notification
+                        </h4>
+
 
                         <div class="form-grid">
 
+
                             <div class="form-group">
+
+                                <label for="notification_type">
+                                    Notification Type
+                                </label>
+
+                                <select name="notification_type" id="notification_type" class="form-control" required>
+
+                                    <option value="">Select Type</option>
+                                    <option value="general">Announcement</option>
+                                    <option value="timetable">Timetable</option>
+                                    <option value="result">Result</option>
+                                    <option value="fees">Fees</option>
+
+                                </select>
+
+                            </div>
+
+
+                            {{-- Title --}}
+
+                            <div class="form-group">
+
                                 <label for="title">
                                     Title
                                 </label>
 
+
                                 <input type="text" name="title" id="title" class="form-control"
                                     value="{{ old('title') }}" maxlength="255" required placeholder="Notification title">
+
                             </div>
 
 
+                            {{-- Body --}}
+
                             <div class="form-group">
+
                                 <label for="body">
                                     Body
                                 </label>
 
                                 <textarea name="body" id="body" class="form-control" rows="5" maxlength="2000" required
                                     placeholder="Write notification message...">{{ old('body') }}</textarea>
+
                             </div>
 
                         </div>
@@ -173,10 +308,16 @@
                     </div>
 
 
+                    {{-- Submit --}}
+
                     <div class="form-actions">
+
                         <button type="submit" class="btn-primary">
+
                             Push to All Students
+
                         </button>
+
                     </div>
 
                 </form>
@@ -184,21 +325,27 @@
             </div>
 
 
-            {{-- ===================================================== --}}
-            {{-- RIGHT: PUSH TO ONE STUDENT --}}
-            {{-- ===================================================== --}}
+            {{-- =====================================================
+                 PUSH TO SELECTED STUDENTS
+                 ===================================================== --}}
 
-            <div class="admin-card">
+            <div class="admin-card admin-tab-panel" role="tabpanel" id="panel-students"
+                aria-labelledby="tab-students" data-tab-panel="students" data-preview-title="#one_title"
+                data-preview-body="#one_body" hidden>
 
                 <div class="admin-card-header">
 
                     <div>
-                        <h3>Push to One Student</h3>
+
+                        <h3>
+                            Push to One Student
+                        </h3>
 
                         <p>
                             Send a notification directly to one student using the
                             student index number.
                         </p>
+
                     </div>
 
                 </div>
@@ -209,9 +356,16 @@
                     @csrf
 
 
+                    {{-- =================================================
+                         STUDENT
+                         ================================================= --}}
+
                     <div class="settings-section">
 
-                        <h4>Student</h4>
+                        <h4>
+                            Student
+                        </h4>
+
 
                         <div class="form-grid">
 
@@ -221,9 +375,28 @@
                                     Student Index
                                 </label>
 
+
                                 <input type="text" name="student_index" id="student_index" class="form-control"
-                                    value="{{ old('student_index') }}" maxlength="100" required
-                                    placeholder="Enter student index">
+                                    value="{{ old('student_index') }}" maxlength="2000" required
+                                    placeholder="Enter student indexes separated by commas">
+
+                            </div>
+
+                            <div class="form-group">
+
+                                <label for="one_notification_type">
+                                    Notification Type
+                                </label>
+
+                                <select name="notification_type" id="one_notification_type" class="form-control" required>
+
+                                    <option value="">Select Type</option>
+                                    <option value="general">Announcement</option>
+                                    <option value="timetable">Timetable</option>
+                                    <option value="result">Result</option>
+                                    <option value="fees">Fees</option>
+
+                                </select>
 
                             </div>
 
@@ -232,12 +405,21 @@
                     </div>
 
 
-                    {{-- Notification --}}
+                    {{-- =================================================
+                         NOTIFICATION
+                         ================================================= --}}
+
                     <div class="settings-section">
 
-                        <h4>Notification</h4>
+                        <h4>
+                            Notification
+                        </h4>
+
 
                         <div class="form-grid">
+
+
+                            {{-- Title --}}
 
                             <div class="form-group">
 
@@ -245,17 +427,22 @@
                                     Title
                                 </label>
 
+
                                 <input type="text" name="title" id="one_title" class="form-control"
-                                    value="{{ old('title') }}" maxlength="255" required placeholder="Notification title">
+                                    value="{{ old('title') }}" maxlength="255" required
+                                    placeholder="Notification title">
 
                             </div>
 
+
+                            {{-- Body --}}
 
                             <div class="form-group">
 
                                 <label for="one_body">
                                     Body
                                 </label>
+
 
                                 <textarea name="body" id="one_body" class="form-control" rows="5" maxlength="2000" required
                                     placeholder="Write notification message...">{{ old('body') }}</textarea>
@@ -266,10 +453,15 @@
 
                     </div>
 
+
+                    {{-- Submit --}}
+
                     <div class="form-actions">
 
                         <button type="submit" class="btn-primary">
+
                             Push Notification
+
                         </button>
 
                     </div>
@@ -278,76 +470,335 @@
 
             </div>
 
+
+            {{-- =====================================================
+                 PHONE PREVIEW (follows the open form)
+                 ===================================================== --}}
+
+            <aside class="admin-card notification-preview" aria-label="Notification preview">
+
+                <h3>Preview on phone</h3>
+
+                <div class="notification-preview-screen">
+
+                    <div class="notification-preview-card">
+
+                        <img src="{{ asset('images/logo.png') }}" alt="">
+
+                        <div class="notification-preview-body">
+
+                            <div class="notification-preview-meta">
+                                <span>STUDENT DESK</span>
+                                <span>now</span>
+                            </div>
+
+                            <strong data-preview-out="title">Notification title</strong>
+
+                            <p data-preview-out="body">Your message will appear here.</p>
+
+                        </div>
+
+                    </div>
+
+                </div>
+
+                <p class="notification-preview-hint">
+                    Long messages are cut off on the lock screen; students see the full text in the app.
+                </p>
+
+            </aside>
+
+        </div>
+
+
+        <div class="admin-tab-panel" role="tabpanel" id="panel-campaigns" aria-labelledby="tab-campaigns"
+            data-tab-panel="campaigns" hidden>
+            @include('admin.partials.scheduled-campaigns')
+        </div>
+
+        <div class="admin-tab-panel" role="tabpanel" id="panel-templates" aria-labelledby="tab-templates"
+            data-tab-panel="templates" hidden>
+            @include('admin.partials.campaign-templates')
+        </div>
+
+
+        {{-- =========================================================
+             PUSHED NOTIFICATIONS
+             ========================================================= --}}
+
+        <div class="admin-card saved-settings-card">
+
+
+            {{-- =====================================================
+                 HEADER
+                 ===================================================== --}}
+
+            <div class="admin-card-header">
+
+                <div>
+
+                    <h3>
+                        Pushed Notifications
+                    </h3>
+
+                    <p>
+                        Notification history sent to students through the
+                        Student Desk application.
+                    </p>
+
+                </div>
+
+
+                <div class="notifications-count">
+
+                    <strong>
+                        {{ number_format($notificationsTotal) }}
+                    </strong>
+
+                    <span>
+                        {{ $notificationsTotal === 1 ? 'Notification' : 'Notifications' }}
+                    </span>
+
+                </div>
+
+            </div>
+
+
+            {{-- =====================================================
+                 TABLE (DataTables, server-side, searchable by index)
+                 ===================================================== --}}
+
+            <div class="notification-history-wrapper">
+
+                <table id="pushedNotificationsTable" data-datatable="custom"
+                    class="settings-table notification-history-table display nowrap" style="width:100%">
+
+                    <thead>
+                        <tr>
+                            <th data-priority="3">Student</th>
+                            <th data-priority="1">Student Index</th>
+                            <th data-priority="2">Title</th>
+                            <th data-priority="6">Message</th>
+                            <th data-priority="7">Type</th>
+                            <th data-priority="5">Status</th>
+                            <th data-priority="4">Sent At</th>
+                        </tr>
+                    </thead>
+
+                    <tbody></tbody>
+
+                </table>
+
+            </div>
+
         </div>
 
     </div>
-    {{-- ========================================================= --}}
-    {{-- FACULTY -> MAJOR --}}
-    {{-- ========================================================= --}}
 
-    <script>
-        document.addEventListener('DOMContentLoaded', function() {
 
-            const facultySelect = document.getElementById('faculty_code');
-            const majorSelect = document.getElementById('major_code');
+    {{-- =========================================================
+         SCRIPTS
+         ========================================================= --}}
 
-            facultySelect.addEventListener('change', function() {
+    @push('scripts')
+        <script>
+            window.adminMajorsUrl = @json(url('/admin/manage/majors'));
+        </script>
 
-                const facultyCode = this.value;
+        <script src="{{ asset('js/admin/script.js') }}"></script>
 
-                majorSelect.innerHTML =
-                    '<option value="">Select Major</option>';
+        {{-- Tabs + live phone preview --}}
+        <script>
+            document.addEventListener('DOMContentLoaded', function () {
 
-                majorSelect.disabled = true;
+                const tabList = document.querySelector('[data-tabs]');
 
-                if (!facultyCode) {
+                if (!tabList) {
                     return;
                 }
 
-                fetch(
-                        `{{ url('/admin/manage/majors') }}/${encodeURIComponent(facultyCode)}`
-                    )
-                    .then(response => {
+                const tabs = Array.from(tabList.querySelectorAll('[data-tab]'));
+                const panels = Array.from(document.querySelectorAll('[data-tab-panel]'));
+                const groups = Array.from(document.querySelectorAll('[data-tab-group]'));
+                const storageKey = 'admin.notifications.tab';
+                const names = tabs.map(tab => tab.dataset.tab);
 
-                        if (!response.ok) {
-                            throw new Error('Failed to load majors.');
+                const previewTitle = document.querySelector('[data-preview-out="title"]');
+                const previewBody = document.querySelector('[data-preview-out="body"]');
+                let unbindPreview = function () {};
+
+                function bindPreview(panel) {
+                    unbindPreview();
+
+                    const titleInput = panel && panel.dataset.previewTitle
+                        ? document.querySelector(panel.dataset.previewTitle) : null;
+                    const bodyInput = panel && panel.dataset.previewBody
+                        ? document.querySelector(panel.dataset.previewBody) : null;
+
+                    if (!titleInput || !bodyInput || !previewTitle || !previewBody) {
+                        return;
+                    }
+
+                    const render = function () {
+                        previewTitle.textContent = titleInput.value.trim() || 'Notification title';
+                        previewBody.textContent = bodyInput.value.trim() || 'Your message will appear here.';
+                    };
+
+                    titleInput.addEventListener('input', render);
+                    bodyInput.addEventListener('input', render);
+                    render();
+
+                    unbindPreview = function () {
+                        titleInput.removeEventListener('input', render);
+                        bodyInput.removeEventListener('input', render);
+                    };
+                }
+
+                function activate(name, focusTab) {
+                    if (!names.includes(name)) {
+                        name = names[0];
+                    }
+
+                    tabs.forEach(function (tab) {
+                        const selected = tab.dataset.tab === name;
+                        tab.setAttribute('aria-selected', selected ? 'true' : 'false');
+                        tab.tabIndex = selected ? 0 : -1;
+                        if (selected && focusTab) {
+                            tab.focus();
                         }
-
-                        return response.json();
-
-                    })
-                    .then(majors => {
-
-                        majors.forEach(major => {
-
-                            const option =
-                                document.createElement('option');
-
-                            option.value = major.major_code;
-
-                            option.textContent = major.major_desc_e;
-
-                            majorSelect.appendChild(option);
-
-                        });
-
-                        majorSelect.disabled = false;
-
-                    })
-                    .catch(error => {
-
-                        console.error(error);
-
-                        majorSelect.innerHTML =
-                            '<option value="">Unable to load majors</option>';
-
-                        majorSelect.disabled = true;
-
                     });
 
-            });
+                    panels.forEach(function (panel) {
+                        panel.hidden = panel.dataset.tabPanel !== name;
+                    });
 
-        });
-    </script>
+                    groups.forEach(function (group) {
+                        group.hidden = !group.dataset.tabGroup.split(' ').includes(name);
+                    });
+
+                    bindPreview(panels.find(panel => panel.dataset.tabPanel === name));
+
+                    // Re-measure DataTables that were hidden while their tab was closed
+                    if (typeof DataTable !== 'undefined') {
+                        try {
+                            DataTable.tables({ visible: true, api: true }).columns.adjust().responsive.recalc();
+                        } catch (error) {
+                            // No visible tables, or Responsive not loaded
+                        }
+                    }
+
+                    try {
+                        sessionStorage.setItem(storageKey, name);
+                    } catch (error) {
+                        // Storage unavailable (private mode) — tab just won't be remembered
+                    }
+                }
+
+                tabs.forEach(function (tab, index) {
+                    tab.addEventListener('click', function () {
+                        activate(tab.dataset.tab, false);
+                    });
+
+                    tab.addEventListener('keydown', function (event) {
+                        let next = null;
+
+                        if (event.key === 'ArrowRight') next = (index + 1) % tabs.length;
+                        if (event.key === 'ArrowLeft') next = (index - 1 + tabs.length) % tabs.length;
+                        if (event.key === 'Home') next = 0;
+                        if (event.key === 'End') next = tabs.length - 1;
+
+                        if (next !== null) {
+                            event.preventDefault();
+                            activate(tabs[next].dataset.tab, true);
+                        }
+                    });
+                });
+
+                // Validation errors win, then the tab used last in this browser tab
+                let initial = tabList.dataset.initialTab;
+
+                if (!initial) {
+                    try {
+                        initial = sessionStorage.getItem(storageKey) || '';
+                    } catch (error) {
+                        initial = '';
+                    }
+                }
+
+                activate(initial || names[0], false);
+            });
+        </script>
+
+        {{-- DataTables is loaded in the admin layout; this table is server-side --}}
+
+        <script>
+            document.addEventListener('DOMContentLoaded', function () {
+
+                const tableElement = document.getElementById('pushedNotificationsTable');
+
+                if (!tableElement || typeof DataTable === 'undefined') {
+                    return;
+                }
+
+                // Show load errors (e.g. expired session) in the console instead of an alert
+                DataTable.ext.errMode = 'none';
+
+                const table = new DataTable(tableElement, {
+                    serverSide: true,
+                    processing: true,
+                    responsive: true,
+                    autoWidth: false,
+                    searchDelay: 400,
+                    pageLength: 10,
+                    lengthMenu: [10, 25, 50, 100],
+                    order: [[6, 'desc']],
+
+                    ajax: {
+                        url: @json(route('admin.notifications.data')),
+                    },
+
+                    columns: [
+                        { data: 'student' },
+                        { data: 'student_index' },
+                        { data: 'title' },
+                        { data: 'message' },
+                        { data: 'type' },
+                        { data: 'status' },
+                        { data: 'sent_at' },
+                    ],
+
+                    layout: {
+                        topStart: 'search',
+                        topEnd: 'pageLength',
+                        bottomStart: 'info',
+                        bottomEnd: 'paging',
+                    },
+
+                    language: {
+                        search: '',
+                        searchPlaceholder: 'Search by student index...',
+                        lengthMenu: '_MENU_ per page',
+                        info: 'Showing _START_ to _END_ of _TOTAL_ results',
+                        infoEmpty: 'No results',
+                        infoFiltered: '(filtered from _MAX_)',
+                        emptyTable: 'No pushed notifications yet.',
+                        zeroRecords: 'No notifications found for this student index.',
+                        processing: 'Loading...',
+                    },
+                });
+
+                table.on('error.dt', function (event, settings, techNote, message) {
+                    console.error('Pushed notifications table error:', message);
+                });
+
+                // Numeric keyboard on phones for the index search box
+                const searchInput = document.querySelector('#pushedNotificationsTable_wrapper .dt-search input');
+
+                if (searchInput) {
+                    searchInput.setAttribute('inputmode', 'numeric');
+                }
+            });
+        </script>
+    @endpush
 
 @endsection

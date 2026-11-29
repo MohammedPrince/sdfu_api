@@ -2,57 +2,25 @@
 
 namespace App\Repositories;
 
+use App\Helpers\Helper;
+use App\Models\AppVersion;
+use App\Models\Notification;
 use App\Models\User;
 use App\Models\UserDevice;
-use App\Repositories\AdminRepository;
 use App\Services\ExternalDatabaseService;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\RateLimiter;
-use Illuminate\Support\Str;
 use Laravel\Sanctum\PersonalAccessToken;
-use App\Helpers\Helper;
 
 class StudentRepository
 {
     protected $externalDatabase;
-    protected $adminRepository;
 
     public function __construct()
     {
         $this->externalDatabase = new ExternalDatabaseService();
-        $this->adminRepository = new AdminRepository();
-
-    }
-
-    public function studentCheck($data)
-    {
-        $studIndex = $data['stud_index'];
-        $studPassword = $data['stud_password'];
-
-        $rateLimitKey = 'student-login:' . strtolower($studIndex) . '|' . request()->ip();
-
-        if (RateLimiter::tooManyAttempts($rateLimitKey, 3)) {
-
-            $seconds = RateLimiter::availableIn($rateLimitKey);
-
-            $minutes = ceil($seconds / 60);
-
-            return response()->json([
-                'success' => false,
-                'code' => 429,
-                'message' => 'Too many login attempts. Please try again in ' . $minutes . ' minute(s).',
-                'retry_after' => $seconds,
-            ], 429);
-        }
-
-        if (!empty($studIndex)) {
-            return ['success' => true, 'code' => 200, 'message' => 'Student Index Exists', 'studIndex' => $studIndex, 'studPassword' => $studPassword];
-        } else {
-            return ['success' => false, 'code' => 404, 'message' => 'Student Index Not Exists'];
-        }
     }
 
     public function login($data)
@@ -66,7 +34,6 @@ class StudentRepository
         if (RateLimiter::tooManyAttempts($rateLimitKey, 3)) {
 
             $seconds = RateLimiter::availableIn($rateLimitKey);
-
             $minutes = ceil($seconds / 60);
 
             return [
@@ -88,140 +55,297 @@ class StudentRepository
             ];
         }
 
-        //Check local in users table
-        if (Auth::attempt(['stud_index' => $studIndex, 'password' => $studPassword,])) {
+        /*
+        |--------------------------------------------------------------------------
+        | 1. Check local User table first
+        |--------------------------------------------------------------------------
+        */
 
-            //dd('local tabel');
+        $user = User::where('stud_index', $studIndex)->where('role_id', Helper::STUDENT_ROLE)->first();
 
-            $user = Auth::user();
+        if ($user) {
 
-            $stud_id = $user->stud_index;
-            $stud_full_name = $user->name;
-            $faculty_code = $user->faculty_code;
-            $major_code = $user->major_code;
-            $batch = $user->batch;
-            $semester = $user->semester;
-            $email = $user->email ?? null;
-            $phone = $user->phone ?? null;
+            /*
+            |--------------------------------------------------------------------------
+            | Student exists locally
+            |--------------------------------------------------------------------------
+            */
 
-            $faculty_desc_e = $this->externalDatabase->getFacultyName($faculty_code);
-            $major_desc_e = $this->externalDatabase->getMajorName($major_code);
+            if (!$user->is_active) {
 
-            $expiresAt = Carbon::now()->addYear();
-            $token = $user->createToken('student-mobile-app', ['*'], $expiresAt);
+                return [
+                    'success' => false,
+                    'code' => 403,
+                    'message' => 'Account has been deleted',
+                ];
+            }
 
-            $LoginDetails = [
-                'stud_index' => $studIndex,
-                'stud_full_name' => $stud_full_name,
-                'stud_email' => $email ?? null,
-                'stud_phone' => $phone,
-                'faculty_code' => $faculty_code ?? null,
-                'major_code' => $major_code ?? null,
-                'faculty' => $faculty_desc_e ?? null,
-                'major' => $major_desc_e ?? null,
-                'batch' => $batch ?? null,
-                'sem' => (int) $semester,
-                'token' => $token->plainTextToken,
-                'token_expires_at' => $expiresAt->toISOString(),
-            ];
+            /*
+            |--------------------------------------------------------------------------
+            | Student exists locally.
+            | Authenticate ONLY against local password.
+            |--------------------------------------------------------------------------
+            */
+
+            if (!Hash::check($studPassword, $user->password)) {
+
+                RateLimiter::hit($rateLimitKey, 300);
+
+                $attempts = RateLimiter::attempts($rateLimitKey);
+                $remaining = max(0, 3 - $attempts);
+
+                return [
+                    'success' => false,
+                    'code' => 401,
+                    'message' => 'Invalid Student Index or Password',
+                    'attempts_remaining' => $remaining,
+                ];
+            }
+
+            // Local authentication successful.
+            Auth::login($user);
+            RateLimiter::clear($rateLimitKey);
         }
 
-        $student = $this->externalDatabase->getMoodleStudent($studIndex);
-        if (!$student) {
+        /*
+        |--------------------------------------------------------------------------
+        | 2. Student does not exist locally -> check Moodle
+        |--------------------------------------------------------------------------
+        */ else {
 
-            RateLimiter::hit($rateLimitKey, 300);
+            $student = $this->externalDatabase->getMoodleStudent($studIndex);
 
-            return [
-                'success' => false,
-                'code' => 404,
-                'message' => 'Student Index Not Exists',
-            ];
-        }
+            if (!$student) {
 
-        if (!password_verify($studPassword, $student->password)) {
+                RateLimiter::hit($rateLimitKey, 300);
 
-            RateLimiter::hit($rateLimitKey, 300);
+                return [
+                    'success' => false,
+                    'code' => 404,
+                    'message' => 'Student Index Not Exists',
+                ];
+            }
 
-            $attempts = RateLimiter::attempts($rateLimitKey);
-            $remaining = max(0, 3 - $attempts);
+            /*
+            |--------------------------------------------------------------------------
+            | Verify Moodle password
+            |--------------------------------------------------------------------------
+            */
 
-            return [
-                'success' => false,
-                'code' => 401,
-                'message' => 'Invalid Student Index or Password',
-                'attempts_remaining' => $remaining,
-            ];
-        }
+            if (!password_verify($studPassword, $student->password)) {
 
-        RateLimiter::clear($rateLimitKey);
+                RateLimiter::hit($rateLimitKey, 300);
 
-        $studentDetails = $this->externalDatabase->getStudentDetails($studIndex);
+                $attempts = RateLimiter::attempts($rateLimitKey);
+                $remaining = max(0, 3 - $attempts);
 
-        if (!$studentDetails) {
+                return [
+                    'success' => false,
+                    'code' => 401,
+                    'message' => 'Invalid Student Index or Password',
+                    'attempts_remaining' => $remaining,
+                ];
+            }
 
-            return [
-                'success' => false,
-                'code' => 404,
-                'message' => 'Student Profile Not Found',
-            ];
-        }
+            RateLimiter::clear($rateLimitKey);
 
-        $stud_full_name =
-            $studentDetails->stud_name . ' ' .
-            $studentDetails->stud_surname . ' ' .
-            $studentDetails->familyname . ' ' .
-            $studentDetails->lastName;
+            /*
+            |--------------------------------------------------------------------------
+            | Get student profile from SIS
+            |--------------------------------------------------------------------------
+            */
 
-        $faculty_desc_e = $this->externalDatabase->getFacultyName($studentDetails->faculty_code);
-        $major_desc_e = $this->externalDatabase->getMajorName($studentDetails->major_code);
-        $phone = $studentDetails->stud_tel_mobile ?? null;
+            $studentDetails = $this->externalDatabase->getStudentDetails($studIndex);
 
-        $user = User::where('stud_index', $studIndex)->first();
+            if (!$studentDetails) {
 
-        if (!$user) {
+                return [
+                    'success' => false,
+                    'code' => 404,
+                    'message' => 'Student Profile Not Found',
+                ];
+            }
+
+            if ((int) ($studentDetails->cgpa_status_code ?? 0) == 5) {
+                return [
+                    'success' => false,
+                    'code' => 404,
+                    'message' => 'Student Dismissed, Check faculty dean',
+                ];
+            }
+
+            $stud_full_name = trim(
+                $studentDetails->stud_name . ' ' .
+                $studentDetails->stud_surname . ' ' .
+                $studentDetails->familyname . ' ' .
+                $studentDetails->lastName
+            );
+
+            $faculty_code = $studentDetails->faculty_code ?? null;
+            $major_code = $studentDetails->major_code ?? null;
+            $batch = $studentDetails->batch ?? null;
+            $semester = (int) ($studentDetails->curr_sem ?? 0) + 1;
+
+            $phone = $studentDetails->stud_tel_mobile ?? null;
+
+            $gender = match ((int) ($studentDetails->sex_code ?? 0)) {
+                1 => 'Male',
+                2 => 'Female',
+                3 => 'Other',
+                default => null,
+            };
+
+            $stud_group = $studentDetails->stud_group ?? 1;
+
+            /*
+            |--------------------------------------------------------------------------
+            | Create local User
+            |--------------------------------------------------------------------------
+            */
 
             $user = User::create([
                 'stud_index' => $studIndex,
                 'name' => $stud_full_name,
-                'email' => !empty($student->email) ? $student->email : null,
+
+                'email' => !empty($student->email)
+                    ? $student->email
+                    : null,
+
                 'phone' => $phone,
-                'faculty_code' => $studentDetails->faculty_code ?? null,
-                'major_code' => $studentDetails->major_code ?? null,
-                'batch' => $studentDetails->batch ?? null,
-                'semester' => (int) $studentDetails->curr_sem,
-                'password' => Hash::make(Str::random(64)),
-                'role_id' => 2,
+
+                'faculty_code' => $faculty_code,
+                'major_code' => $major_code,
+                'batch' => $batch,
+                'semester' => $semester,
+
+                // Store Moodle's already-hashed password.
+                'password' => $student->password,
+
+                'gender' => $gender,
+
+                'role_id' => Helper::STUDENT_ROLE,
+
+                'stud_group' => $stud_group,
             ]);
 
-        } else {
-
-            $user->update([
-                'name' => $stud_full_name,
-                'phone' => $phone,
-                'email' => !empty($student->email) ? $student->email : $user->email,
-                'faculty_code' => $studentDetails->faculty_code ?? null,
-                'major_code' => $studentDetails->major_code ?? null,
-                'batch' => $studentDetails->batch ?? null,
-                'semester' => (int) $studentDetails->curr_sem,
-            ]);
+            Auth::login($user);
         }
 
+        /*
+        |--------------------------------------------------------------------------
+        | 3. Application status
+        |--------------------------------------------------------------------------
+        */
+
+        $applicationStatus = Helper::checkApplicationStatus();
+
+        if (!$applicationStatus['success']) {
+            return $applicationStatus;
+        }
+
+        $settings = $applicationStatus['settings'];
+
+        $user = Auth::user();
+
+        /*
+        |--------------------------------------------------------------------------
+        | 4. Student information
+        |--------------------------------------------------------------------------
+        */
+
+        $stud_full_name = $user->name;
+        $faculty_code = $user->faculty_code;
+        $major_code = $user->major_code;
+        $batch = $user->batch;
+        $semester = $user->semester;
+        $phone = $user->phone;
+        $email = $user->email;
+        $gender = $user->gender;
+        $stud_group = $user->stud_group;
+
+        // $faculty_desc_e = $this->externalDatabase->getFacultyName($faculty_code);
+        // $major_desc_e = $this->externalDatabase->getMajorName($major_code);
+
+        $facultyMajor = Helper::getFacultyAndMajorNames($faculty_code, $major_code, $this->externalDatabase);
+
+        /*
+        |--------------------------------------------------------------------------
+        | 5. Create API token
+        |--------------------------------------------------------------------------
+        */
+
+        $user->tokens()->delete();
+
         $expiresAt = Carbon::now()->addYear();
-        $token = $user->createToken('student-mobile-app', ['*'], $expiresAt);
+
+        $token = $user->createToken(
+            'student-mobile-app',
+            ['*'],
+            $expiresAt
+        );
+
+        /*
+        |--------------------------------------------------------------------------
+        | 6. Application status
+        |--------------------------------------------------------------------------
+        */
+
+        $resultMaintenanceMode =
+            $this->externalDatabase->resultMaintenanceMode();
+
+        $notificationToggled = UserDevice::where('user_id', $user->id)
+            ->where('is_active', true)
+            ->exists();
+
+        $appStatus = [
+
+            'active' => $settings
+                ? (bool) $settings->api_active
+                : true,
+
+            'tabs_status' => [
+
+                'fee' => $settings
+                    ? (bool) $settings->fee_active
+                    : true,
+
+                'result' => (
+                    $settings
+                    ? (bool) $settings->result_active
+                    : true
+                ) && !$resultMaintenanceMode,
+
+                'timetable' => $settings
+                    ? (bool) $settings->timetable_active
+                    : true,
+            ],
+
+            'notificationToggled' => $notificationToggled,
+        ];
+
+        /*
+        |--------------------------------------------------------------------------
+        | 7. Login response
+        |--------------------------------------------------------------------------
+        */
 
         $LoginDetails = [
-            'stud_index' => $studIndex,
+
+            'stud_index' => $user->stud_index,
             'stud_full_name' => $stud_full_name,
-            'stud_email' => $studentDetails->stud_email ?? null,
+            'stud_email' => $email,
             'stud_phone' => $phone,
-            'faculty_code' => $studentDetails->faculty_code ?? null,
-            'major_code' => $studentDetails->major_code ?? null,
-            'faculty' => $faculty_desc_e ?? null,
-            'major' => $major_desc_e ?? null,
-            'batch' => $studentDetails->batch ?? null,
-            'sem' => (int) $studentDetails->curr_sem,
+            'faculty_code' => $faculty_code,
+            'major_code' => $major_code,
+            'faculty' => $facultyMajor['faculty'],
+            'major' => $facultyMajor['major'],
+            'batch' => $batch,
+            'sem' => (int) $semester,
+            'gender' => $gender,
+            'stud_group' => $stud_group,
             'token' => $token->plainTextToken,
             'token_expires_at' => $expiresAt->toISOString(),
+            'app_status' => $appStatus,
         ];
 
         return [
@@ -232,350 +356,152 @@ class StudentRepository
         ];
     }
 
-    public function getProfile()
-    {
-
-        if (!Auth::check() || !Auth::user()) {
-            return [
-                'success' => false,
-                'code' => 401,
-                'message' => 'Student not authenticated'
-            ];
-        }
-
-        $applicationStatus = Helper::checkApplicationStatus();
-        if (!$applicationStatus['success']) {
-            return $applicationStatus;
-        }
-
-        $studentDetails = [];
-
-        $user = Auth::user();
-
-        $stud_id = $user->stud_index;
-        $stud_full_name = $user->name;
-        $faculty_code = $user->faculty_code;
-        $major_code = $user->major_code;
-        $batch = $user->batch;
-        $semester = $user->semester;
-        $email = $user->email ?? null;
-        $phone = $user->phone ?? null;
-
-        $faculty_desc_e = $this->externalDatabase->getFacultyName($faculty_code);
-        $major_desc_e = $this->externalDatabase->getMajorName($major_code);
-
-        $studentDetails = [
-            'stud_index' => $stud_id,
-            'stud_full_name' => $stud_full_name,
-            'stud_email' => $email ?? null,
-            'stud_phone' => $phone ?? null,
-            'faculty_code' => $faculty_code ?? null,
-            'major_code' => $major_code ?? null,
-            'faculty' => $faculty_desc_e ?? null,
-            'major' => $major_desc_e ?? null,
-            'batch' => $batch ?? null,
-            'sem' => (int) $semester,
-        ];
-
-        return [
-            'success' => true,
-            'code' => 200,
-            'message' => 'Student Details',
-            'studentDetails' => $studentDetails,
-        ];
-    }
     public function mainData()
     {
 
-        if (!Auth::check() || !Auth::user()) {
-            return [
-                'success' => false,
-                'code' => 401,
-                'message' => 'Student not authenticated'
-            ];
+        /*
+        |--------------------------------------------------------------------------
+        | Authentication
+        |--------------------------------------------------------------------------
+        */
+
+        $auth = Helper::authenticatedStudent();
+
+        if (!$auth['success']) {
+            return $auth;
         }
 
-        $user = Auth::user();
 
-        $stud_id = $user->stud_index;
-        $faculty_code = $user->faculty_code;
-        $major_code = $user->major_code;
-        $batch = $user->batch;
-        $semester = $user->semester;
+        /*
+        |--------------------------------------------------------------------------
+        | Initialize data
+        |--------------------------------------------------------------------------
+        */
 
-        //Check application status Active/Disable
+        $studentData = [];
+        $semesterResult = [];
+        $feeDetails = [];
+        $timetable = [];
+        $appStatus = [];
+        $appVersion = null;
+
+        $platform = strtolower(trim((string) request()->header('X-Platform', '')));
+        $currentAppVersion = trim((string) request()->header('X-App-Version', ''));
+
+        $current_date = now()->format('Y-m-d');
+        $today = Carbon::today();
+
+        /*
+        |--------------------------------------------------------------------------
+        | Student information
+        |--------------------------------------------------------------------------
+        */
+
+        $studentHelper = Helper::studentData();
+
+        $user_id = $studentHelper['id'];
+        $stud_id = $studentHelper['stud_id'];
+        $stud_full_name = $studentHelper['stud_full_name'];
+
+        $faculty_code = $studentHelper['faculty_code'];
+        $major_code = $studentHelper['major_code'];
+
+        $batch = $studentHelper['batch'];
+        $semester = $studentHelper['semester'];
+
+        $phone = $studentHelper['phone'];
+        $email = $studentHelper['email'];
+        $gender = $studentHelper['gender'];
+        $stud_group = $studentHelper['stud_group'] ?? 1;
+        //Check cached status
+        $cached = (bool) ($studentHelper['cached'] ?? false);
+
+
+        $facultyMajor = Helper::getFacultyAndMajorNames($faculty_code, $major_code, $this->externalDatabase);
+
+        /*
+        |--------------------------------------------------------------------------
+        | Test Data Override (Early Check to Avoid Unnecessary Processing)
+        |--------------------------------------------------------------------------
+        */
+
+        if (in_array((string) $stud_id, Helper::STUD_IDS, true)) {
+            $dumpData = Helper::studentDumpTestData();
+            return Helper::buildTestResponse($dumpData, $studentHelper, $this->externalDatabase, $platform, $currentAppVersion, 'mainData', );
+        }
+
+        /*
+        |--------------------------------------------------------------------------
+        | Check application status
+        |--------------------------------------------------------------------------
+        */
+
+        // Check application status in real-time as settings need to be checked for active/inactive status
         $applicationStatus = Helper::checkApplicationStatus();
+
         if (!$applicationStatus['success']) {
             return $applicationStatus;
         }
 
         $settings = $applicationStatus['settings'];
 
-        $current_date = now()->format('Y-m-d');
-        $today = Carbon::today();
+        $studentData = [
 
-        // Cache key base — unique per student per academic context
-        $cacheKey = "student:{$stud_id}:{$faculty_code}:{$major_code}:{$batch}:{$semester}";
+            'stud_id' => $stud_id,
 
-        // $settings = $this->adminRepository->getSystemSettings(
-        //     $faculty_code,
-        //     $major_code,
-        //     $batch,
-        //     $semester
-        // );
+            'student_name' => $stud_full_name,
 
-        /*
-        |--------------------------------------------------------------------------
-        | Student Details + Result (changes rarely — cache 1 hour)
-        |--------------------------------------------------------------------------
-        */
-        $studentAndResult = Cache::remember("{$cacheKey}:profile_result", 0, function () use ($stud_id, $faculty_code, $major_code, $batch, $semester) {
-            $studentDetails = $this->externalDatabase->getStudentDetails($stud_id);
+            'email' => $email ?? null,
 
-            if (!$studentDetails) {
-                return null; // sentinel — student not found
-            }
+            'phone' => $phone ?? null,
 
-            $stud_full_name = trim(
-                $studentDetails->stud_name . ' ' .
-                $studentDetails->stud_surname . ' ' .
-                $studentDetails->familyname . ' ' .
-                $studentDetails->lastName
-            );
+            'faculty_code' => $faculty_code,
 
-            $faculty = $this->externalDatabase->getFacultyName($faculty_code);
-            $major = $this->externalDatabase->getMajorName($major_code);
+            'major_code' => $major_code,
 
-            $studentData = [
-                'stud_id' => $stud_id,
-                'student_name' => $stud_full_name,
-                'email' => $studentDetails->stud_email ?? null,
-                'phone' => $studentDetails->stud_tel_mobile ?? null,
-                'faculty_code' => $faculty_code,
-                'major_code' => $major_code,
-                'faculty' => $faculty,
-                'major' => $major,
-                'batch' => $batch,
-                'semester' => (int) $semester,
-            ];
+            'faculty' => $facultyMajor['faculty'],
 
-            $results = $this->externalDatabase->getStudentResult(
-                $stud_id,
-                $faculty_code,
-                $major_code,
-                $batch,
-                $semester
-            );
+            'major' => $facultyMajor['major'],
 
-            $semesterResult = null;
+            'batch' => $batch,
 
-            if (!empty($results)) {
-                $first = $results[0];
-                $courses = [];
+            'semester' => (int) $semester,
 
-                foreach ($results as $result) {
-                    $courses[] = [
-                        'course_code' => $result['course_code'],
-                        'course_name' => $result['course_name'],
-                        'course_units' => $result['course_units'],
-                        'grade' => $result['grade'],
-                        'points' => $result['points'],
-                        'remark' => $result['remark'],
-                        'result_status' => $result['result_status'],
-                    ];
-                }
+            'gender' => $gender ?? null,
 
-                $semesterResult = [
-                    'semester' => $first['semester'],
-                    'gpa' => $first['gpa'],
-                    'cgpa' => $first['cgpa'],
-                    'status' => $first['status'],
-                    'courses' => $courses,
-                ];
-            }
+            'stud_group' => $stud_group ?? 1,
 
-            return [
-                'studentData' => $studentData,
-                'semesterResult' => $semesterResult,
-            ];
-        });
-
-        if ($studentAndResult === null) {
-            return [
-                'success' => false,
-                'code' => 404,
-                'message' => 'Student Profile Not Found'
-            ];
-        }
-
-        $studentData = $studentAndResult['studentData'];
-        $semesterResult = $studentAndResult['semesterResult'];
-
-        /*
-        |--------------------------------------------------------------------------
-        | Fee Details (time-sensitive — short TTL, keyed by today's date)
-        |--------------------------------------------------------------------------
-        | Keyed with $current_date so days_remaining / registration_closed
-        | naturally roll over at midnight without needing manual invalidation.
-        */
-
-        $feeDetails = Cache::remember(
-            "{$cacheKey}:fees:{$current_date}",
-            600, // 10 minutes — fee status can change (e.g. after a payment)
-            function () use ($stud_id, $faculty_code, $major_code, $batch, $semester, $current_date, $today) {
-
-                $raw = $this->externalDatabase->getStudentFees(
-                    $stud_id,
-                    $faculty_code,
-                    $major_code,
-                    $batch,
-                    $semester
-                );
-
-                if (!$raw) {
-                    return null;
-                }
-
-                $end_date = $raw->end_date;
-                $viewData = $raw->viewData;
-                $total_fee_bank = $raw->total_fee_bank;
-
-                $registration_closed = $current_date > $end_date;
-                $endDate = Carbon::parse($end_date)->startOfDay();
-
-                if ($endDate->isSameDay($today)) {
-                    $daysRemaining = 1;
-                } elseif ($endDate->isFuture()) {
-                    $daysRemaining = $today->diffInDays($endDate);
-                } else {
-                    $daysRemaining = 0;
-                }
-
-                $status = null;
-                if ($registration_closed) {
-                    $status = 'Registration is closed.';
-                } elseif ($total_fee_bank == 0 || $viewData == 0) {
-                    $status = 'Check with faculty registrar for fee details';
-                } elseif ($viewData == 2) {
-                    $status = 'Paid';
-                }
-
-                $fees_type = in_array((int) $semester, [1, 3, 5, 7])
-                    ? 'Year, Registration Fees'
-                    : 'Registration Fee';
-
-                return [
-                    'total_fees' => $total_fee_bank,
-                    'fees_type' => $fees_type,
-                    'end_date' => $end_date,
-                    'days_remaining' => $daysRemaining,
-                    'registration_closed' => $registration_closed,
-                    'status' => $status,
-                ];
-            }
-        );
-
-        /*
-        |--------------------------------------------------------------------------
-        | Timetable
-        |--------------------------------------------------------------------------
-        */
-
-        $timetableCacheKey = "student:timetable:{$user->stud_index}:{$user->faculty_code}:{$user->major_code}:{$user->batch}:{$user->semester}";
-
-        $timetable = Cache::remember(
-            $timetableCacheKey,
-            now()->addHour(),
-            fn() => $this->externalDatabase->getStudentTimetable(
-                $user->stud_index,
-                $user->faculty_code,
-                $user->major_code,
-                $user->batch,
-                $user->semester
-            )
-        );
-
-        if (empty($timetable) || !isset($timetable['days'])) {
-            $timetable = ['days' => []];
-        }
-
-        //App status
-        $appStatus = [
-            'active' => (bool) $settings->api_active,
-
-            'tabs_status' => [
-                'fee' => (bool) $settings->fee_active,
-                'result' => (bool) $settings->result_active,
-                'timetable' => (bool) $settings->timetable_active,
-            ],
+            'cached' => $cached,
         ];
 
-        return [
-            'success' => true,
-            'code' => 200,
-            'message' => 'Main Data Retrieved Successfully',
-            'studentDetails' => $studentData,
-            'semesterResult' => $semesterResult,
-            'feeDetails' => $feeDetails,
-            'timetable' => $timetable,
-            'appStatus' => $appStatus,
-        ];
-    }
+        /*
+        |--------------------------------------------------------------------------
+        | Student Result
+        |--------------------------------------------------------------------------
+        |
+        | Cache student results for 1 hour as they update per semester.
+        |--------------------------------------------------------------------------
+        */
 
-    public function getResult()
-    {
+        // Cached inside getStudentResult() (shared with the /result endpoint)
+        $results = $this->externalDatabase->getStudentResult(
+            $stud_id,
+            $faculty_code,
+            $major_code,
+            $batch,
+            $semester
+        );
 
-        if (!Auth::check() || !Auth::user()) {
-            return [
-                'success' => false,
-                'code' => 401,
-                'message' => 'Student not authenticated'
-            ];
-        }
+        $semesterResult = null;
 
-        //Check tab status
-        $status = Helper::checkTabStatus('result');
-        if (!$status['success']) {
-            return $status;
-        }
-
-        $user = Auth::user();
-
-        $stud_id = $user->stud_index;
-        $faculty_code = $user->faculty_code;
-        $major_code = $user->major_code;
-        $batch = $user->batch;
-        $semester = $user->semester;
-
-
-        $cacheKey = "student:{$stud_id}:{$faculty_code}:{$major_code}:{$batch}:{$semester}:result";
-
-        $payload = Cache::remember($cacheKey, 3600, function () use ($stud_id, $faculty_code, $major_code, $batch, $semester) {
-            $results = $this->externalDatabase->getStudentResult(
-                $stud_id,
-                $faculty_code,
-                $major_code,
-                $batch,
-                $semester
-            );
-
-            if (empty($results)) {
-                return null; // sentinel — no result yet
-            }
+        if (!empty($results)) {
 
             $first = $results[0];
-
-            $studentDetails = [
-                'stud_id' => $first['stud_id'],
-                'student_name' => $first['student_name'],
-                'ministry_no' => $first['ministry_no'],
-                'faculty' => $first['faculty'],
-                'major' => $first['major'],
-            ];
 
             $courses = [];
 
             foreach ($results as $result) {
+
                 $courses[] = [
                     'course_code' => $result['course_code'],
                     'course_name' => $result['course_name'],
@@ -587,44 +513,475 @@ class StudentRepository
                 ];
             }
 
-            return [
-                'studentDetails' => $studentDetails,
-                'semesterResult' => [
-                    'semester' => $first['semester'],
-                    'gpa' => round((float) $first['gpa'], 2),
-                    'cgpa' => round((float) $first['cgpa']),
-                    'status' => $first['status'],
-                    'courses' => $courses,
-                ],
-            ];
-        });
+            $semesterResult = [
+                'semester' => $first['semester'],
 
-        if ($payload === null) {
+                'gpa' => $first['gpa'],
+
+                'cgpa' => $first['cgpa'],
+
+                'status' => $first['status'],
+
+                'courses' => $courses,
+            ];
+        }
+
+        /*
+        |--------------------------------------------------------------------------
+        | Fee Details
+        |--------------------------------------------------------------------------
+        |--------------------------------------------------------------------------
+        */
+
+        // fee details
+        $raw = $this->externalDatabase->getStudentFees(
+            $stud_id,
+            $faculty_code,
+            $major_code,
+            $batch,
+            $semester
+        );
+
+        if (!$raw) {
+
+            $feeDetails = [
+                'total_fees' => 0,
+
+                'fees_type' => null,
+
+                'end_date' => null,
+
+                'days_remaining' => 0,
+
+                'registration_closed' => false,
+
+                'status' => null,
+
+                'paid' => null,
+            ];
+
+        } else {
+
+            $paymentStatus = false;
+
+            $end_date = $raw->end_date;
+
+            $viewData = $raw->viewData;
+
+            $total_fee_bank = $raw->total_fee_bank;
+
+            /*
+            |--------------------------------------------------------------------------
+            | Registration status
+            |--------------------------------------------------------------------------
+            */
+
+            $registration_closed = $current_date > $end_date;
+
+            $endDate = Carbon::parse($end_date)->startOfDay();
+
+            if ($endDate->isSameDay($today)) {
+
+                $daysRemaining = 1;
+
+            } elseif ($endDate->isFuture()) {
+
+                $daysRemaining = $today->diffInDays($endDate);
+
+            } else {
+
+                $daysRemaining = 0;
+            }
+
+            /*
+            |--------------------------------------------------------------------------
+            | Fee status
+            |--------------------------------------------------------------------------
+            */
+
+            $status = null;
+
+            if ($registration_closed) {
+
+                $status = 'Registration is closed.';
+
+            } elseif ($total_fee_bank == 0 || $viewData == 0) {
+
+                $status = 'Check with faculty registrar for fee details';
+            }
+
+            /*
+            |--------------------------------------------------------------------------
+            | Payment status
+            |--------------------------------------------------------------------------
+            */
+
+            if ($viewData == 2) {
+                $paymentStatus = true;
+            }
+
+            /*
+            |--------------------------------------------------------------------------
+            | Fee type
+            |--------------------------------------------------------------------------
+            */
+
+            $fees_type = in_array(
+                (int) $semester,
+                [1, 3, 5, 7]
+            )
+                ? 'Year, Registration Fees'
+                : 'Registration Fee';
+
+            /*
+            |--------------------------------------------------------------------------
+            | Build fee details
+            |--------------------------------------------------------------------------
+            */
+
+            $feeDetails = [
+
+                'total_fees' => $total_fee_bank,
+
+                'fees_type' => $fees_type,
+
+                'end_date' => $end_date,
+
+                'days_remaining' => $daysRemaining,
+
+                'registration_closed' => $registration_closed,
+
+                'status' => $status,
+
+                'paid' => $paymentStatus,
+            ];
+        }
+
+        /*
+        |--------------------------------------------------------------------------
+        | Timetable
+        |--------------------------------------------------------------------------
+        */
+
+        // Cached per class for 15 minutes inside getStudentTimetable()
+        // (shared with the /timetable endpoint, cleared when an admin edits the timetable)
+        $timetable = $this->externalDatabase->getStudentTimetable(
+            $stud_id,
+            $faculty_code,
+            $major_code,
+            $batch,
+            $semester,
+            $stud_group
+        );
+
+        /*
+        |--------------------------------------------------------------------------
+        | Timetable status
+        |--------------------------------------------------------------------------
+        */
+
+        if (empty($timetable['days'])) {
+            $timetable = null;
+        }
+
+        // Result Maintenance mode
+        $resultMaintenanceMode = $this->externalDatabase->resultMaintenanceMode();
+
+        // Notification status
+        $notificationToggled = UserDevice::where('user_id', $user_id)->where('is_active', true)->exists();
+
+        /*
+        |--------------------------------------------------------------------------
+        | Application Version
+        |--------------------------------------------------------------------------
+        */
+
+        if (in_array($platform, ['ios', 'android'], true) && $currentAppVersion !== '') {
+
+            $versionConfig = AppVersion::query()->where('platform', $platform)->first();
+
+            if ($versionConfig) {
+
+                /*
+                |--------------------------------------------------------------------------
+                | Force Update
+                |--------------------------------------------------------------------------
+                |
+                | Force update only applies when the installed application
+                | version is lower than the configured minimum version.
+                |
+                */
+
+                $forceUpdate = version_compare($currentAppVersion, $versionConfig->minimum_version, '<') && (bool) $versionConfig->force_update;
+
+                $appVersion = [
+                    'platform' => $versionConfig->platform,
+                    'minimum_version' => $versionConfig->minimum_version,
+                    'app_url' => $versionConfig->app_url,
+                    'force_update' => $forceUpdate,
+                    'desc' => 'A new version of Student Desk app is available. Please update the app to continue using the latest features and improvements.',
+
+                ];
+            }
+        }
+
+
+        /*
+        |--------------------------------------------------------------------------
+        | Application Status
+        |--------------------------------------------------------------------------
+        */
+
+        $appStatus = [
+
+            'active' => $settings
+                ? (bool) $settings->api_active
+                : true,
+
+            'tabs_status' => [
+
+                'fee' => $settings
+                    ? (bool) $settings->fee_active
+                    : true,
+
+                'result' => (
+                    $settings
+                    ? (bool) $settings->result_active
+                    : true
+                ) && !$resultMaintenanceMode,
+
+                'timetable' => $settings
+                    ? (bool) $settings->timetable_active
+                    : true,
+            ],
+
+            'notificationToggled' => $notificationToggled,
+        ];
+
+        /*
+        |--------------------------------------------------------------------------
+        | Final Response
+        |--------------------------------------------------------------------------
+        */
+
+
+        return [
+
+            'success' => true,
+
+            'code' => 200,
+
+            'message' => 'Main Data Retrieved Successfully',
+
+            'studentDetails' => $studentData,
+
+            'semesterResult' => $semesterResult,
+
+            'feeDetails' => $feeDetails,
+
+            'timetable' => $timetable,
+
+            'appStatus' => $appStatus,
+
+            'appVersion' => $appVersion
+        ];
+    }
+
+    public function getProfile()
+    {
+
+        $studentDetails = [];
+
+        $auth = Helper::authenticatedStudent();
+        if (!$auth['success']) {
+            return $auth;
+        }
+
+        $applicationStatus = Helper::checkApplicationStatus();
+        if (!$applicationStatus['success']) {
+            return $applicationStatus;
+        }
+
+        $studentHelper = Helper::studentData();
+
+        $stud_id = $studentHelper['stud_id'];
+        $stud_full_name = $studentHelper['stud_full_name'];
+        $faculty_code = $studentHelper['faculty_code'];
+        $major_code = $studentHelper['major_code'];
+        $batch = $studentHelper['batch'];
+        $semester = $studentHelper['semester'];
+
+        $phone = $studentHelper['phone'];
+        $email = $studentHelper['email'];
+        $gender = $studentHelper['gender'];
+
+        $facultyMajor = Helper::getFacultyAndMajorNames($faculty_code, $major_code, $this->externalDatabase);
+
+        //Dump Data for testing. Profile
+        if (in_array((string) $stud_id, Helper::STUD_IDS, true)) {
+            $dumpData = Helper::studentDumpTestData();
+            return Helper::buildTestResponse($dumpData, $studentHelper, $this->externalDatabase, $platform = null, $currentAppVersion = null, 'profile');
+        }
+
+        $studentDetails = [
+            'stud_index' => $stud_id,
+            'stud_full_name' => $stud_full_name,
+            'stud_email' => $email ?? null,
+            'stud_phone' => $phone ?? null,
+            'faculty_code' => $faculty_code ?? null,
+            'major_code' => $major_code ?? null,
+            'faculty' => $facultyMajor['faculty'] ?? null,
+            'major' => $facultyMajor['major'] ?? null,
+            'batch' => $batch ?? null,
+            'sem' => (int) $semester,
+            'gender' => $gender,
+        ];
+
+        return [
+            'success' => true,
+            'code' => 200,
+            'message' => 'Student Details',
+            'studentDetails' => $studentDetails,
+        ];
+    }
+
+    public function getResult()
+    {
+        /*
+        |--------------------------------------------------------------------------
+        | Authentication
+        |--------------------------------------------------------------------------
+        */
+
+        $auth = Helper::authenticatedStudent();
+
+        if (!$auth['success']) {
+            return $auth;
+        }
+
+        /*
+        |--------------------------------------------------------------------------
+        | Check result tab status
+        |--------------------------------------------------------------------------
+        */
+
+        $status = Helper::checkTabStatus('result');
+
+        if (!$status['success']) {
+            return $status;
+        }
+
+        /*
+        |--------------------------------------------------------------------------
+        | Student information
+        |--------------------------------------------------------------------------
+        */
+
+        $studentHelper = Helper::studentData();
+
+        $stud_id = $studentHelper['stud_id'];
+        $faculty_code = $studentHelper['faculty_code'];
+        $major_code = $studentHelper['major_code'];
+        $batch = $studentHelper['batch'];
+        $semester = $studentHelper['semester'];
+
+        //Dump Data for testing. Result
+        if (in_array((string) $stud_id, Helper::STUD_IDS, true)) {
+            $dumpData = Helper::studentDumpTestData();
+            return Helper::buildTestResponse($dumpData, $studentHelper, $this->externalDatabase, $platform = null, $currentAppVersion = null, 'result');
+        }
+
+        $results = $this->externalDatabase->getStudentResult(
+            $stud_id,
+            $faculty_code,
+            $major_code,
+            $batch,
+            $semester
+        );
+
+
+        if (empty($results)) {
             return [
                 'success' => false,
                 'code' => 404,
-                'message' => 'Student Result Not Found'
+                'message' => 'Student Result Not Found',
             ];
         }
+
+
+        $first = $results[0];
+
+        $studentDetails = [
+            'stud_id' => $first['stud_id'],
+            'student_name' => $first['student_name'],
+            'ministry_no' => $first['ministry_no'],
+            'faculty' => $first['faculty'],
+            'major' => $first['major'],
+        ];
+
+        /*
+        |--------------------------------------------------------------------------
+        | Courses
+        |--------------------------------------------------------------------------
+        */
+
+        $courses = [];
+
+        foreach ($results as $result) {
+            $courses[] = [
+                'course_code' => $result['course_code'],
+                'course_name' => $result['course_name'],
+                'course_units' => $result['course_units'],
+                'grade' => $result['grade'],
+                'points' => $result['points'],
+                'remark' => $result['remark'],
+                'result_status' => $result['result_status'],
+            ];
+        }
+
+        /*
+        |--------------------------------------------------------------------------
+        | Semester result
+        |--------------------------------------------------------------------------
+        */
+
+        $semesterResult = [
+            'semester' => $first['semester'],
+            'gpa' => number_format((float) $first['gpa'], 2, '.', ''),
+            'cgpa' => number_format((float) $first['cgpa'], 2, '.', ''),
+            'status' => $first['status'],
+            'courses' => $courses,
+        ];
+
+        if ($semesterResult['status'] === 'Incomplete') {
+            $semesterResult['gpa'] = '0.00';
+            $semesterResult['cgpa'] = '0.00';
+        }
+
+        /*
+        |--------------------------------------------------------------------------
+        | Response
+        |--------------------------------------------------------------------------
+        */
 
         return [
             'success' => true,
             'code' => 200,
             'message' => 'Student Result Retrieved Successfully',
-            'studentDetails' => $payload['studentDetails'],
-            'semesterResult' => $payload['semesterResult'],
+            'studentDetails' => $studentDetails,
+            'semesterResult' => $semesterResult,
         ];
     }
 
     public function getFees()
     {
 
-        if (!Auth::check() || !Auth::user()) {
-            return [
-                'success' => false,
-                'code' => 401,
-                'message' => 'Student not authenticated'
-            ];
+        $feeDetails = [];
+        $studentDetails = [];
+
+        $auth = Helper::authenticatedStudent();
+        if (!$auth['success']) {
+            return $auth;
         }
 
         //Check tab status
@@ -633,40 +990,37 @@ class StudentRepository
             return $status;
         }
 
-        $user = Auth::user();
-        $feeDetails = [];
-        $studentDetails = [];
+        $studentHelper = Helper::studentData();
 
-        // $stud_id = '202257012'; // Hardcoded for testing purposes, replace with $user->stud_index in production
-        // $faculty_code = 23;
-        // $major_code = 57;
-        // $batch = '2022';
-        // $semester = 8;
-
-        $stud_id = $user->stud_index;
-        $faculty_code = $user->faculty_code;
-        $major_code = $user->major_code;
-        $batch = $user->batch;
-        $semester = $user->semester;
-        $stud_full_name = $user->name;
-        $stud_phone = $user->phone ?? null;
-        $stud_email = $user->email ?? null;
+        $stud_id = $studentHelper['stud_id'];
+        $stud_full_name = $studentHelper['stud_full_name'];
+        $faculty_code = $studentHelper['faculty_code'];
+        $major_code = $studentHelper['major_code'];
+        $batch = $studentHelper['batch'];
+        $semester = $studentHelper['semester'];
+        $phone = $studentHelper['phone'];
 
         $current_date = now()->format('Y-m-d');
         $registration_closed = false;
-        $start_date = null;
+
         $end_date = null;
         $viewData = null;
         $total_fee_bank = 0;
         $status = null;
         $fees_type = null;
         $today = Carbon::today();
+        $paymentStatus = false;
+
+        //Dump Data for testing. Fees
+        if (in_array((string) $stud_id, Helper::STUD_IDS, true)) {
+            $dumpData = Helper::studentDumpTestData();
+            return Helper::buildTestResponse($dumpData, $studentHelper, $this->externalDatabase, $platform = null, $currentAppVersion = null, 'fee');
+        }
 
         $getFeeDetails = $this->externalDatabase->getStudentFees($stud_id, $faculty_code, $major_code, $batch, $semester);
 
         if ($getFeeDetails) {
 
-            $start_date = $getFeeDetails->start_date;
             $end_date = $getFeeDetails->end_date;
             $viewData = $getFeeDetails->viewData;
             $total_fee_bank = $getFeeDetails->total_fee_bank;
@@ -687,27 +1041,29 @@ class StudentRepository
                 $status = 'Registration is closed.';
             } elseif ($total_fee_bank == 0 || $viewData == 0) {
                 $status = 'Check with faculty registrar for fee details';
-            } elseif ($viewData == 2) {
-                $status = 'Paid';
+            }
+
+            if ($viewData == 2) {
+                $paymentStatus = true;
             }
 
             $fees_type = in_array($semester, [1, 3, 5, 7]) ? 'Year, Registration Fees' : 'Registration Fee';
 
             $feeDetails = [
-                // 'start_date' => $start_date,
                 'total_fees' => $total_fee_bank,
                 'fees_type' => $fees_type,
                 'end_date' => $end_date,
                 'days_remaining' => $daysRemaining,
                 'registration_closed' => $registration_closed,
                 'status' => $status,
+                'paid' => $paymentStatus,
             ];
 
             $studentDetails = [
                 'stud_index' => $stud_id,
                 'stud_full_name' => $stud_full_name,
-                'stud_email' => $stud_email ?? null,
-                'stud_phone' => $stud_phone,
+                'stud_email' => $email ?? null,
+                'stud_phone' => $phone,
                 'batch' => $batch ?? null,
                 'sem' => (int) $semester,
             ];
@@ -729,15 +1085,13 @@ class StudentRepository
         }
     }
 
-    public function getTimetable()
+    public function getTimetable(): array
     {
 
-        if (!Auth::check() || !Auth::user()) {
-            return [
-                'success' => false,
-                'code' => 401,
-                'message' => 'Student not authenticated',
-            ];
+        $auth = Helper::authenticatedStudent();
+
+        if (!$auth['success']) {
+            return $auth;
         }
 
         //Check tab status
@@ -746,20 +1100,28 @@ class StudentRepository
             return $status;
         }
 
-        $user = Auth::user();
+        $studentHelper = Helper::studentData();
 
-        $timetableCacheKey = "student:timetable:{$user->stud_index}:{$user->faculty_code}:{$user->major_code}:{$user->batch}:{$user->semester}";
+        $stud_id = $studentHelper['stud_id'];
+        $faculty_code = $studentHelper['faculty_code'];
+        $major_code = $studentHelper['major_code'];
+        $batch = $studentHelper['batch'];
+        $semester = $studentHelper['semester'];
+        $stud_group = $studentHelper['stud_group'];
 
-        $timetable = Cache::remember(
-            $timetableCacheKey,
-            now()->addHour(),
-            fn() => $this->externalDatabase->getStudentTimetable(
-                $user->stud_index,
-                $user->faculty_code,
-                $user->major_code,
-                $user->batch,
-                $user->semester
-            )
+        //Dump Data for testing. Fees
+        if (in_array((string) $stud_id, Helper::STUD_IDS, true)) {
+            $dumpData = Helper::studentDumpTestData();
+            return Helper::buildTestResponse($dumpData, $studentHelper, $this->externalDatabase, $platform = null, $currentAppVersion = null, 'timetable');
+        }
+
+        $timetable = $this->externalDatabase->getStudentTimetable(
+            $stud_id,
+            $faculty_code,
+            $major_code,
+            $batch,
+            $semester,
+            $stud_group
         );
 
         if (!empty($timetable['days'])) {
@@ -769,123 +1131,368 @@ class StudentRepository
                 'message' => 'Timetable Retrieved Successfully',
                 'timetableDetails' => $timetable,
             ];
-        }
+        } else {
+            //return [$timetable = null]
 
-        return [
-            'success' => false,
-            'code' => 404,
-            'message' => 'Timetable Not Found',
-        ];
+            return [
+                'success' => false,
+                'code' => 404,
+                'message' => 'Timetable Not Found'
+            ];
+        }
     }
 
     public function updatePassword($data)
     {
+        $currentPassword = (string) ($data['current_password'] ?? '');
+        $newPassword = (string) ($data['new_password'] ?? '');
+        $newPasswordConfirm = (string) ($data['new_password_confirm'] ?? '');
 
-        $currentPassword = trim($data['current_password'] ?? '');
-        $newPassword = trim($data['new_password'] ?? '');
-        $newPasswordConfirm = $data['new_password_confirm'] ?? '';
+        /*
+        |--------------------------------------------------------------------------
+        | Check application status
+        |--------------------------------------------------------------------------
+        */
 
-        //Check application status
         $applicationStatus = Helper::checkApplicationStatus();
+
         if (!$applicationStatus['success']) {
             return $applicationStatus;
         }
+
+        /*
+        |--------------------------------------------------------------------------
+        | Check authentication
+        |--------------------------------------------------------------------------
+        */
 
         if (!Auth::check() || !Auth::user()) {
             return [
                 'success' => false,
                 'code' => 401,
-                'message' => 'Student not authenticated'
+                'message' => 'Student not authenticated',
             ];
         }
 
         $user = Auth::user();
-        $stud_id = $user->stud_index;
-        $old_password = $user->password;
 
-        if (!Hash::check($currentPassword, $old_password)) {
+        /*
+        |--------------------------------------------------------------------------
+        | Make sure local student account exists
+        |--------------------------------------------------------------------------
+        */
+
+        if (
+            !$user->id ||
+            !$user->stud_index ||
+            (int) $user->role_id !== Helper::STUDENT_ROLE
+        ) {
+            return [
+                'success' => false,
+                'code' => 404,
+                'message' => 'Student account not found',
+            ];
+        }
+
+        /*
+        |--------------------------------------------------------------------------
+        | Make sure account is active
+        |--------------------------------------------------------------------------
+        */
+
+        if (!$user->is_active) {
+            return [
+                'success' => false,
+                'code' => 403,
+                'message' => 'Account has been deleted',
+            ];
+        }
+
+        /*
+        |--------------------------------------------------------------------------
+        | Validate current password
+        |--------------------------------------------------------------------------
+        */
+
+        if ($currentPassword === '') {
             return [
                 'success' => false,
                 'code' => 422,
-                'message' => 'Current password not correct, try again'
+                'message' => 'Current password is required',
             ];
         }
 
-        if (!password_verify($currentPassword, $old_password)) {
+        /*
+        |--------------------------------------------------------------------------
+        | Verify current password against LOCAL User password
+        |--------------------------------------------------------------------------
+        */
+
+        if (
+            empty($user->password) ||
+            !Hash::check($currentPassword, $user->password)
+        ) {
             return [
                 'success' => false,
                 'code' => 422,
-                'message' => 'Current password not correct, try again'
+                'message' => 'Current password not correct, try again',
             ];
         }
 
-        if ($newPassword != $newPasswordConfirm) {
+        /*
+        |--------------------------------------------------------------------------
+        | Validate new password
+        |--------------------------------------------------------------------------
+        */
+
+        if ($newPassword === '') {
             return [
                 'success' => false,
-                'code' => 401,
-                'message' => 'Password is miss-match'
+                'code' => 422,
+                'message' => 'New password is required',
             ];
         }
 
-        //Update it on Moodle DB
-        // $moodleUpdatedPassword = $this->externalDatabase->updateMoodlePassword($stud_id, $newPassword);
-        // if (!$moodleUpdatedPassword) {
-        //     return [
-        //         'success' => false,
-        //         'code' => 500,
-        //         'message' => 'Password updated locally, but Moodle password update failed',
-        //     ];
-        // }
+        if ($newPassword !== $newPasswordConfirm) {
+            return [
+                'success' => false,
+                'code' => 422,
+                'message' => 'Password does not match',
+            ];
+        }
 
-        //Update it on SDFU DB
-        $user->password = Hash::make($newPasswordConfirm);
+        if (strlen($newPassword) < 6) {
+            return [
+                'success' => false,
+                'code' => 422,
+                'message' => 'Password must be at least 6 characters',
+            ];
+        }
+
+        /*
+        |--------------------------------------------------------------------------
+        | Prevent using the same password
+        |--------------------------------------------------------------------------
+        */
+
+        if (Hash::check($newPassword, $user->password)) {
+            return [
+                'success' => false,
+                'code' => 422,
+                'message' => 'New password must be different from your current password',
+            ];
+        }
+
+        /*
+        |--------------------------------------------------------------------------
+        | Update LOCAL SDFU password ONLY
+        |--------------------------------------------------------------------------
+        */
+
+        $user->password = Hash::make($newPassword);
+
+        // Explicitly preserve the student role.
+        $user->role_id = Helper::STUDENT_ROLE;
+
         $user->save();
 
-        //Delete current user token
-        // $currentToken = $user->currentAccessToken();
-        // if ($currentToken) {
-        //     $user->tokens()->where('id', $currentToken->id)->delete();
-        // }
+        /*
+        |--------------------------------------------------------------------------
+        | Revoke current Sanctum token
+        |--------------------------------------------------------------------------
+        */
+
         $currentToken = $user->currentAccessToken();
+
         if ($currentToken instanceof PersonalAccessToken) {
-            $user->tokens()->where('id', $currentToken->id)->delete();
+            $currentToken->delete();
         }
+
+        /*
+        |--------------------------------------------------------------------------
+        | Success
+        |--------------------------------------------------------------------------
+        */
 
         return [
             'success' => true,
             'code' => 200,
-            'message' => 'Password updated, token deleted successfully',
+            'message' => 'Password updated successfully. Please login again.',
         ];
-
     }
 
-    public function logout()
+    //Notifications
+    public function getNotifications()
     {
-        //Check application status
+
+        $auth = Helper::authenticatedStudent();
+
+        if (!$auth['success']) {
+            return $auth;
+        }
+
+        // Check application status
         $applicationStatus = Helper::checkApplicationStatus();
+
         if (!$applicationStatus['success']) {
             return $applicationStatus;
         }
 
-        if (Auth::check()) {
-            if (Auth::user()->tokens()->delete()) {
-                return ['success' => true, 'code' => 200, 'message' => 'logout success'];
-            } else {
+        // Get authenticated student
+        $studentHelper = Helper::studentData();
+
+
+        $user_id = $studentHelper['id'];
+
+        // Only the columns the response uses (skips the JSON `data` payload)
+        $notifications = Notification::query()
+            ->select(['id', 'title', 'body', 'type', 'read_at', 'created_at'])
+            ->where('user_id', $user_id)
+            ->latest('created_at')
+            ->latest('id')
+            ->paginate(20);
+
+        // Unread notification count
+        $unreadCount = Notification::query()->where('user_id', $user_id)->whereNull('read_at')->count();
+
+        // Format notification details
+        $notificationsDetails = collect($notifications->items())
+            ->map(function ($notification) {
+
                 return [
-                    'success' => false,
-                    'code' => 500,
-                    'message' => 'logout failed'
+                    'id' => $notification->id,
+                    'title' => $notification->title,
+                    'body' => $notification->body,
+                    'type' => $notification->type,
+
+                    'is_read' => !is_null($notification->read_at),
+                    'read_at' => $notification->read_at,
+                    'created_at' => $notification->created_at?->toISOString(),
                 ];
-            }
-        } else {
-            return ['success' => false, 'code' => 401, 'message' => 'Student not found'];
-        }
+
+            })->values()->toArray();
+
+        return [
+            'success' => true,
+            'code' => 200,
+            'message' => 'Notifications Retrieved Successfully',
+
+            'notificationsDetails' => [
+                'notifications' => $notificationsDetails,
+                'unread_count' => $unreadCount,
+
+                'pagination' => [
+                    'current_page' => $notifications->currentPage(),
+                    'per_page' => $notifications->perPage(),
+                    'total' => $notifications->total(),
+                    'last_page' => $notifications->lastPage(),
+                    'has_more' => $notifications->hasMorePages(),
+                ],
+            ],
+        ];
     }
 
+    public function markNotificationAsRead($notificationId)
+    {
 
-    //Notifications
+        $auth = Helper::authenticatedStudent();
+
+        if (!$auth['success']) {
+            return $auth;
+        }
+
+        // Check application status
+        $applicationStatus = Helper::checkApplicationStatus();
+
+        if (!$applicationStatus['success']) {
+            return $applicationStatus;
+        }
+
+        // Get authenticated student
+        $studentHelper = Helper::studentData();
+        $user_id = $studentHelper['id'];
+
+        // Find notification belonging to this student
+        $notification = Notification::query()->where('id', $notificationId)->where('user_id', $user_id)->first();
+
+        if (!$notification) {
+            return [
+                'success' => false,
+                'code' => 404,
+                'message' => 'Notification not found',
+            ];
+        }
+
+        // Mark as read
+        if (is_null($notification->read_at)) {
+            $notification->update([
+                // Whole seconds, matching what the column stores
+                'read_at' => now()->startOfSecond(),
+            ]);
+        }
+
+        // Get remaining unread count
+        $unreadCount = Notification::query()->where('user_id', $user_id)->whereNull('read_at')->count();
+
+        return [
+            'success' => true,
+            'code' => 200,
+            'message' => 'Notification marked as read successfully',
+            'notificationDetails' => [
+                'id' => $notification->id,
+                'is_read' => true,
+                // Already up to date after update(); no need to reload the row
+                'read_at' => $notification->read_at?->toISOString(),
+            ],
+            'unread_count' => $unreadCount,
+        ];
+    }
+
+    public function markAllNotificationsAsRead()
+    {
+
+        $auth = Helper::authenticatedStudent();
+
+        if (!$auth['success']) {
+            return $auth;
+        }
+
+        // Check application status
+        $applicationStatus = Helper::checkApplicationStatus();
+
+        if (!$applicationStatus['success']) {
+            return $applicationStatus;
+        }
+
+        // Get authenticated student
+        $studentHelper = Helper::studentData();
+        $user_id = $studentHelper['id'];
+
+        // Mark all unread notifications as read
+        $updatedCount = Notification::query()->where('user_id', $user_id)->whereNull('read_at')
+            ->update([
+                'read_at' => now(),
+            ]);
+
+        return [
+            'success' => true,
+            'code' => 200,
+            'message' => 'All notifications marked as read successfully',
+            'notificationDetails' => [
+                'updated_count' => $updatedCount,
+                'unread_count' => 0,
+            ],
+        ];
+    }
+
     public function registerToken($request)
     {
+
+        $auth = Helper::authenticatedStudent();
+
+        if (!$auth['success']) {
+            return $auth;
+        }
 
         //Check application status
         $applicationStatus = Helper::checkApplicationStatus();
@@ -932,6 +1539,7 @@ class StudentRepository
         if (!$applicationStatus['success']) {
             return $applicationStatus;
         }
+
         $user = $request->user();
 
         if (!$user) {
@@ -962,4 +1570,84 @@ class StudentRepository
             'message' => 'FCM token removed successfully',
         ];
     }
+
+    public function logout()
+    {
+
+        $auth = Helper::authenticatedStudent();
+
+        if (!$auth['success']) {
+            return $auth;
+        }
+        //Check application status
+        $applicationStatus = Helper::checkApplicationStatus();
+        if (!$applicationStatus['success']) {
+            return $applicationStatus;
+        }
+
+        if (Auth::check()) {
+            if (Auth::user()->tokens()->delete()) {
+                return ['success' => true, 'code' => 200, 'message' => 'logout success'];
+            } else {
+                return [
+                    'success' => false,
+                    'code' => 500,
+                    'message' => 'logout failed'
+                ];
+            }
+        } else {
+            return ['success' => false, 'code' => 401, 'message' => 'Student not found'];
+        }
+    }
+
+    //DELETE ACCOUNT
+    public function deleteAccount()
+    {
+
+        $auth = Helper::authenticatedStudent();
+
+        if (!$auth['success']) {
+            return $auth;
+        }
+
+        //Check application status
+        $applicationStatus = Helper::checkApplicationStatus();
+        if (!$applicationStatus['success']) {
+            return $applicationStatus;
+        }
+
+        $studentHelper = Helper::studentData();
+
+        $role_id = $studentHelper['role_id'];
+        $is_active = $studentHelper['is_active'];
+
+        if ((int) $role_id !== Helper::STUDENT_ROLE) {
+            return [
+                'success' => false,
+                'code' => 403,
+                'message' => 'Student account required',
+            ];
+        }
+
+        if (!$is_active) {
+            return [
+                'success' => false,
+                'code' => 400,
+                'message' => 'Account already deleted',
+            ];
+        }
+
+        $user = Auth::user();
+        $user->is_active = false;
+        $user->save();
+
+        $user->tokens()->delete();
+
+        return [
+            'success' => true,
+            'code' => 200,
+            'message' => 'Account deleted successfully',
+        ];
+    }
+
 }

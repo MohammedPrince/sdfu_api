@@ -5,6 +5,8 @@ use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 
+
+
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
         web: __DIR__ . '/../routes/web.php',
@@ -17,6 +19,14 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->alias([
             'JsonRes' => \App\Http\Middleware\JsonRes::class,
             'admin' => \App\Http\Middleware\AdminMiddleware::class,
+            'menu' => \App\Http\Middleware\AdminMenuPermission::class,
+            'admin.permissions' => \App\Http\Middleware\ManageAdminPermissions::class,
+
+        ]);
+
+        // Smaller API responses: compact JSON + gzip when the app accepts it
+        $middleware->api(append: [
+            \App\Http\Middleware\CompactJsonResponse::class,
         ]);
 
 

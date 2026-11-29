@@ -29,7 +29,10 @@ class User extends Authenticatable
         'major_code',
         'batch',
         'semester',
-        'role_id'
+        'gender',
+        'role_id',
+        'stud_group',
+        'is_active'
     ];
 
     /**
@@ -53,5 +56,12 @@ class User extends Authenticatable
     public function devices()
     {
         return $this->hasMany(UserDevice::class);
+    }
+
+    public function adminPermissions()
+    {
+        return $this->hasMany(
+            AdminPermission::class
+        );
     }
 }

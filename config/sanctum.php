@@ -77,7 +77,10 @@ return [
     'middleware' => [
         'authenticate_session' => Laravel\Sanctum\Http\Middleware\AuthenticateSession::class,
         'encrypt_cookies' => Illuminate\Cookie\Middleware\EncryptCookies::class,
-        'validate_csrf_token' => Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class,
+        // Laravel 13 renamed ValidateCsrfToken to PreventRequestForgery; fall back on older versions
+        'validate_csrf_token' => class_exists(Illuminate\Foundation\Http\Middleware\PreventRequestForgery::class)
+            ? Illuminate\Foundation\Http\Middleware\PreventRequestForgery::class
+            : Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class,
     ],
 
 ];

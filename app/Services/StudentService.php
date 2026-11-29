@@ -13,11 +13,6 @@ class StudentService
         $this->studentRepository = $studentRepository;
     }
 
-    public function studentCheck($data)
-    {
-        return $this->studentRepository->studentCheck($data);
-    }
-
     public function login($data): array
     {
         return $this->studentRepository->login($data);
@@ -54,6 +49,21 @@ class StudentService
     }
 
     //Notifications
+    public function getNotifications()
+    {
+        return $this->studentRepository->getNotifications();
+    }
+
+    public function markNotificationAsRead($notificationId)
+    {
+        return $this->studentRepository->markNotificationAsRead($notificationId);
+    }
+
+    public function markAllNotificationsAsRead()
+    {
+        return $this->studentRepository->markAllNotificationsAsRead();
+    }
+
     public function registerToken($data)
     {
         return $this->studentRepository->registerToken($data);
@@ -67,6 +77,11 @@ class StudentService
     public function logout()
     {
         return $this->studentRepository->logout();
+    }
+
+    public function deleteAccount()
+    {
+        return $this->studentRepository->deleteAccount();
     }
 
 }
