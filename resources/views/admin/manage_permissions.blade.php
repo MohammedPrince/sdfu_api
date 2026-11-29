@@ -266,13 +266,7 @@
                                             <a href="{{ route('admin.permissions', [
                                                 'user_id' => $user->id,
                                             ]) }}"
-                                                class="btn-edit btn-sm">
-
-                                                <button type="button" class="btn-primary btn-view-timetable">
-                                                    Edit
-                                                </button>
-
-                                            </a>
+                                                class="btn-primary btn-sm">Edit</a>
 
                                         </td>
 

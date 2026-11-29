@@ -303,9 +303,8 @@
 
                                         <td class="actions-cell">
 
-                                            <a href="{{ route('admin.manage', ['edit_version' => $version->id]) }}">
-                                                <button class="btn-secondary btn-sm">Edit</button>
-                                            </a>
+                                            <a href="{{ route('admin.manage', ['edit_version' => $version->id]) }}"
+                                                class="btn-secondary btn-sm">Edit</a>
 
                                             <form method="POST"
                                                 action="{{ route('admin.manage.app-version.delete', $version->id) }}"
@@ -742,9 +741,7 @@
                                         <td class="actions-cell">
 
                                             <a href="{{ route('admin.manage', ['edit' => $setting['id']]) }}"
-                                                class="btn-edit btn-sm">
-                                                <button class="btn-primary btn-view-timetable">Edit</button>
-                                            </a>
+                                                class="btn-primary btn-sm">Edit</a>
 
                                         </td>
 

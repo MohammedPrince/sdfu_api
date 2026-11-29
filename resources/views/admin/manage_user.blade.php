@@ -225,9 +225,7 @@
 
                                         <td class="actions-cell">
                                             <a href="{{ route('admin.users', ['edit' => $user->id]) }}"
-                                                style="text-decoration:none;">
-                                                <button class="btn-secondary btn-sm">Edit</button>
-                                            </a>
+                                                class="btn-secondary btn-sm">Edit</a>
                                         </td>
 
                                         <td class="actions-cell">

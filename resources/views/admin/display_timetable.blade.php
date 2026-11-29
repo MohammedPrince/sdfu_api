@@ -34,8 +34,8 @@
                     <br>
 
                     <p>
-                        <a href="{{ route('admin.timetable.create') }}">
-                            <button class="btn-primary">Create Timetable</button>
+                        <a href="{{ route('admin.timetable.create') }}" class="btn-primary">
+                            Create Timetable
                         </a>
                     </p>
 
