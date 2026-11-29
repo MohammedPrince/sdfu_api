@@ -620,7 +620,46 @@ body.admin-page {
     gap: 6px;
 }
 
-.admin-page .notification-actions button:disabled {
+.admin-page .notification-select-cell {
+    width: 44px;
+}
+
+.admin-page .notification-select,
+.admin-page .notification-select-all {
+    width: 18px;
+    height: 18px;
+    accent-color: var(--m-burgundy);
+    cursor: pointer;
+    vertical-align: middle;
+}
+
+.admin-page .notification-history-table tbody tr.is-selected > td {
+    background: var(--m-burgundy-tint);
+}
+
+.admin-page .notification-bulk-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 12px;
+    padding: 10px 14px;
+    border: 1px solid rgba(101, 21, 34, .25);
+    border-radius: 10px;
+    background: rgba(101, 21, 34, .05);
+    font-size: 14px;
+}
+
+.admin-page .notification-bulk-bar[hidden] {
+    display: none;
+}
+
+.admin-page .notification-bulk-bar > span {
+    margin-right: auto;
+}
+
+.admin-page .notification-actions button:disabled,
+.admin-page .notification-bulk-bar button:disabled {
     opacity: .55;
     cursor: wait;
 }

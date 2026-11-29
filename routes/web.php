@@ -146,6 +146,9 @@ Route::prefix('admin')->name('admin.')->group(function () {
                 ->whereNumber('notification')
                 ->name('notifications.destroy');
 
+            Route::delete('/notifications', [NotificationController::class, 'destroyMany'])
+                ->name('notifications.destroy.many');
+
             Route::get('/notifications/test', [NotificationController::class, 'testFirebase']);
 
             // Scheduled campaigns (daily / weekly notifications from template sets)

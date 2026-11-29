@@ -58,8 +58,9 @@ class NotificationController extends Controller
         $direction = $request->input('order.0.dir') === 'asc' ? 'asc' : 'desc';
 
         // Column index sent by DataTables -> sortable field (same order as the table headers)
-        $columns = ['student', 'student_index', 'title', 'message', 'type', 'status', 'sent_at'];
-        $orderBy = $columns[(int) $request->input('order.0.column', 6)] ?? 'sent_at';
+        // (column 0 is the selection checkbox and is not sortable)
+        $columns = ['select', 'student', 'student_index', 'title', 'message', 'type', 'status', 'sent_at'];
+        $orderBy = $columns[(int) $request->input('order.0.column', 7)] ?? 'sent_at';
 
         $result = $this->adminService->getPushedNotificationsTable($search, $start, $length, $direction, $orderBy);
 
@@ -69,6 +70,9 @@ class NotificationController extends Controller
             $body = (string) $notification->body;
 
             return [
+                'select' => '<input type="checkbox" class="notification-select" value="'
+                    . $notification->id . '" aria-label="Select notification">',
+
                 'student' => $user
                     ? '<strong>' . e($user->name ?? 'Student') . '</strong>'
                     : '<span class="notification-deleted-user">Student account removed</span>',
@@ -108,6 +112,30 @@ class NotificationController extends Controller
             'recordsTotal' => $result['total'],
             'recordsFiltered' => $result['filtered'],
             'data' => $data,
+        ]);
+    }
+
+    /**
+     * Bulk delete: the notifications ticked in the table (one page at most).
+     */
+    public function destroyMany(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'ids' => ['required', 'array', 'min:1', 'max:100'],
+            'ids.*' => ['integer', 'min:1'],
+        ]);
+
+        $deleted = Notification::query()
+            ->whereIn('id', array_unique($validated['ids']))
+            ->delete();
+
+        return response()->json([
+            'success' => true,
+            'deleted' => $deleted,
+            'total' => Notification::count(),
+            'message' => $deleted === 1
+                ? 'Notification deleted.'
+                : "{$deleted} notifications deleted.",
         ]);
     }
 

@@ -570,11 +570,22 @@
 
             <div class="notification-history-wrapper">
 
+                {{-- Shown while rows are ticked --}}
+                <div class="notification-bulk-bar" data-bulk-bar hidden>
+                    <span><strong data-bulk-count>0</strong> selected</span>
+                    <button type="button" class="btn-danger btn-sm" data-bulk-delete>Delete selected</button>
+                    <button type="button" class="btn-secondary btn-sm" data-bulk-clear>Clear</button>
+                </div>
+
                 <table id="pushedNotificationsTable" data-datatable="custom"
                     class="settings-table notification-history-table display nowrap" style="width:100%">
 
                     <thead>
                         <tr>
+                            <th data-priority="1" data-orderable="false" class="notification-select-cell">
+                                <input type="checkbox" class="notification-select-all"
+                                    aria-label="Select all notifications on this page">
+                            </th>
                             <th data-priority="3">Student</th>
                             <th data-priority="1">Student Index</th>
                             <th data-priority="2">Title</th>
@@ -752,13 +763,14 @@
                     searchDelay: 400,
                     pageLength: 10,
                     lengthMenu: [10, 25, 50, 100],
-                    order: [[6, 'desc']],
+                    order: [[7, 'desc']],
 
                     ajax: {
                         url: @json(route('admin.notifications.data')),
                     },
 
                     columns: [
+                        { data: 'select', orderable: false, searchable: false, className: 'notification-select-cell' },
                         { data: 'student' },
                         { data: 'student_index' },
                         { data: 'title' },
@@ -793,14 +805,127 @@
                     console.error('Pushed notifications table error:', message);
                 });
 
-                // Delete (one student) / Delete for all (every recipient of that send).
-                // Delegated on the wrapper so it also works inside Responsive child rows.
+                // Delete (one student) / Delete for all (every recipient of that send) /
+                // bulk delete of ticked rows. Delegated on the wrapper so it also works
+                // inside Responsive child rows.
+                const wrapper = tableElement.closest('.notification-history-wrapper');
                 const deleteUrl = @json(route('admin.notifications.destroy', ['notification' => '__ID__']));
+                const bulkDeleteUrl = @json(route('admin.notifications.destroy.many'));
                 const csrfToken = document.querySelector('meta[name="csrf-token"]')?.content || '';
                 const countOut = document.querySelector('.notifications-count strong');
                 const countLabel = document.querySelector('.notifications-count span');
+                const bulkBar = wrapper.querySelector('[data-bulk-bar]');
+                const bulkCount = wrapper.querySelector('[data-bulk-count]');
+                const bulkDelete = wrapper.querySelector('[data-bulk-delete]');
+                const selectAll = tableElement.querySelector('.notification-select-all');
 
-                tableElement.closest('.notification-history-wrapper').addEventListener('click', async function (event) {
+                function rowBoxes() {
+                    return Array.from(tableElement.querySelectorAll('tbody .notification-select'));
+                }
+
+                function selectedIds() {
+                    return rowBoxes().filter(box => box.checked).map(box => Number(box.value));
+                }
+
+                function refreshSelection() {
+                    const boxes = rowBoxes();
+                    const ticked = boxes.filter(box => box.checked).length;
+
+                    bulkBar.hidden = ticked === 0;
+                    bulkCount.textContent = ticked;
+
+                    boxes.forEach(box => box.closest('tr').classList.toggle('is-selected', box.checked));
+
+                    if (selectAll) {
+                        selectAll.checked = boxes.length > 0 && ticked === boxes.length;
+                        selectAll.indeterminate = ticked > 0 && ticked < boxes.length;
+                    }
+                }
+
+                async function sendDelete(url, payload) {
+                    const response = await fetch(url, {
+                        method: 'DELETE',
+                        headers: {
+                            'X-CSRF-TOKEN': csrfToken,
+                            'Accept': 'application/json',
+                            'Content-Type': 'application/json',
+                        },
+                        body: JSON.stringify(payload),
+                    });
+
+                    if (!response.ok) {
+                        throw new Error('HTTP ' + response.status);
+                    }
+
+                    const result = await response.json();
+
+                    if (countOut) {
+                        countOut.textContent = Number(result.total).toLocaleString();
+                    }
+                    if (countLabel) {
+                        countLabel.textContent = result.total === 1 ? 'Notification' : 'Notifications';
+                    }
+
+                    // Stay on the current page; if it is now past the end, go to the last page
+                    table.ajax.reload(function () {
+                        const info = table.page.info();
+                        if (info.page > 0 && info.start >= info.recordsDisplay) {
+                            table.page('last').draw('page');
+                        }
+                    }, false);
+                }
+
+                // Every redraw (paging, search, sort, reload) starts with nothing ticked
+                table.on('draw', refreshSelection);
+
+                // A tick must not open/close the Responsive details row of its cell
+                tableElement.addEventListener('click', function (event) {
+                    if (event.target.matches('.notification-select, .notification-select-all')) {
+                        event.stopPropagation();
+                    }
+                }, true);
+
+                wrapper.addEventListener('change', function (event) {
+                    if (event.target === selectAll) {
+                        rowBoxes().forEach(box => { box.checked = selectAll.checked; });
+                    }
+                    if (event.target.matches('.notification-select, .notification-select-all')) {
+                        refreshSelection();
+                    }
+                });
+
+                wrapper.querySelector('[data-bulk-clear]').addEventListener('click', function () {
+                    rowBoxes().forEach(box => { box.checked = false; });
+                    refreshSelection();
+                });
+
+                bulkDelete.addEventListener('click', async function () {
+                    const ids = selectedIds();
+
+                    if (ids.length === 0) {
+                        return;
+                    }
+
+                    const question = 'Delete ' + ids.length + ' selected notification' + (ids.length === 1 ? '' : 's')
+                        + '?\nThey will also disappear from the students\' app.';
+
+                    if (!window.confirm(question)) {
+                        return;
+                    }
+
+                    bulkDelete.disabled = true;
+
+                    try {
+                        await sendDelete(bulkDeleteUrl, { ids: ids });
+                    } catch (error) {
+                        console.error('Bulk delete failed:', error);
+                        window.alert('Could not delete the selected notifications. Please refresh the page and try again.');
+                    } finally {
+                        bulkDelete.disabled = false;
+                    }
+                });
+
+                wrapper.addEventListener('click', async function (event) {
                     const button = event.target.closest('[data-delete-notification]');
 
                     if (!button) {
@@ -819,31 +944,10 @@
                     button.disabled = true;
 
                     try {
-                        const response = await fetch(deleteUrl.replace('__ID__', button.dataset.deleteNotification), {
-                            method: 'DELETE',
-                            headers: {
-                                'X-CSRF-TOKEN': csrfToken,
-                                'Accept': 'application/json',
-                                'Content-Type': 'application/json',
-                            },
-                            body: JSON.stringify({ scope: forAll ? 'send' : 'one' }),
-                        });
-
-                        if (!response.ok) {
-                            throw new Error('HTTP ' + response.status);
-                        }
-
-                        const result = await response.json();
-
-                        if (countOut) {
-                            countOut.textContent = Number(result.total).toLocaleString();
-                        }
-                        if (countLabel) {
-                            countLabel.textContent = result.total === 1 ? 'Notification' : 'Notifications';
-                        }
-
-                        // Stay on the current page
-                        table.ajax.reload(null, false);
+                        await sendDelete(
+                            deleteUrl.replace('__ID__', button.dataset.deleteNotification),
+                            { scope: forAll ? 'send' : 'one' }
+                        );
                     } catch (error) {
                         console.error('Delete notification failed:', error);
                         window.alert('Could not delete the notification. Please refresh the page and try again.');
