@@ -92,6 +92,14 @@ class NotificationController extends Controller
                 'sent_at' => '<div class="notification-date"><strong>'
                     . $notification->created_at->format('d M Y') . '</strong><span>'
                     . $notification->created_at->format('h:i A') . '</span></div>',
+
+                'actions' => '<div class="notification-actions">'
+                    . '<button type="button" class="btn-danger btn-sm" data-delete-notification="'
+                    . $notification->id . '" data-scope="one">Delete</button>'
+                    . '<button type="button" class="btn-secondary btn-sm" data-delete-notification="'
+                    . $notification->id . '" data-scope="send" title="Delete this message for every student who received it">'
+                    . 'Delete for all</button>'
+                    . '</div>',
             ];
         })->values();
 
@@ -100,6 +108,38 @@ class NotificationController extends Controller
             'recordsTotal' => $result['total'],
             'recordsFiltered' => $result['filtered'],
             'data' => $data,
+        ]);
+    }
+
+    /**
+     * Delete a pushed notification from the history (and from the student's
+     * in-app inbox). scope=send also deletes the same message sent to other
+     * students in the same send: same title, body and type within 2 minutes.
+     */
+    public function destroy(Request $request, Notification $notification): JsonResponse
+    {
+        $scope = $request->input('scope') === 'send' ? 'send' : 'one';
+
+        if ($scope === 'send') {
+            $sentAt = $notification->created_at;
+
+            $deleted = Notification::query()
+                ->where('title', $notification->title)
+                ->where('body', $notification->body)
+                ->where('type', $notification->type)
+                ->whereBetween('created_at', [$sentAt->copy()->subMinutes(2), $sentAt->copy()->addMinutes(2)])
+                ->delete();
+        } else {
+            $deleted = (int) $notification->delete();
+        }
+
+        return response()->json([
+            'success' => true,
+            'deleted' => $deleted,
+            'total' => Notification::count(),
+            'message' => $deleted === 1
+                ? 'Notification deleted.'
+                : "{$deleted} notifications deleted.",
         ]);
     }
 

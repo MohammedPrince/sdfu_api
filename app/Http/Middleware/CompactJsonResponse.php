@@ -34,6 +34,12 @@ class CompactJsonResponse
             );
         }
 
+        // Time spent inside PHP/Laravel (visible in Postman's Headers tab), so
+        // server time can be told apart from network/TLS time
+        if (defined('LARAVEL_START')) {
+            $response->headers->set('Server-Timing', sprintf('app;dur=%.1f', (microtime(true) - LARAVEL_START) * 1000));
+        }
+
         return $this->compress($request, $response);
     }
 
