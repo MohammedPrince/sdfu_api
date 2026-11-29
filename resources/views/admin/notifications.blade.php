@@ -573,7 +573,11 @@
                 {{-- Shown while rows are ticked --}}
                 <div class="notification-bulk-bar" data-bulk-bar hidden>
                     <span><strong data-bulk-count>0</strong> selected</span>
-                    <button type="button" class="btn-danger btn-sm" data-bulk-delete>Delete selected</button>
+                    <button type="button" class="btn-danger btn-sm" data-bulk-delete="one">Delete selected</button>
+                    <button type="button" class="btn-secondary btn-sm" data-bulk-delete="send"
+                        title="Also delete each selected message for every student who received it in the same send">
+                        Delete selected for all recipients
+                    </button>
                     <button type="button" class="btn-secondary btn-sm" data-bulk-clear>Clear</button>
                 </div>
 
@@ -600,6 +604,13 @@
                     <tbody></tbody>
 
                 </table>
+
+                {{-- One "Delete all" for the whole table (follows the student-index search) --}}
+                <div class="notification-table-footer">
+                    <button type="button" class="btn-danger-outline btn-sm" data-delete-all hidden>
+                        Delete all
+                    </button>
+                </div>
 
             </div>
 
@@ -805,9 +816,9 @@
                     console.error('Pushed notifications table error:', message);
                 });
 
-                // Delete (one student) / Delete for all (every recipient of that send) /
-                // bulk delete of ticked rows. Delegated on the wrapper so it also works
-                // inside Responsive child rows.
+                // Row Delete / bulk delete of ticked rows (optionally for every recipient
+                // of the same send) / one Delete all under the table. Row clicks are
+                // delegated on the wrapper so they also work inside Responsive child rows.
                 const wrapper = tableElement.closest('.notification-history-wrapper');
                 const deleteUrl = @json(route('admin.notifications.destroy', ['notification' => '__ID__']));
                 const bulkDeleteUrl = @json(route('admin.notifications.destroy.many'));
@@ -816,7 +827,9 @@
                 const countLabel = document.querySelector('.notifications-count span');
                 const bulkBar = wrapper.querySelector('[data-bulk-bar]');
                 const bulkCount = wrapper.querySelector('[data-bulk-count]');
-                const bulkDelete = wrapper.querySelector('[data-bulk-delete]');
+                const bulkButtons = Array.from(wrapper.querySelectorAll('[data-bulk-delete]'));
+                const deleteAllUrl = @json(route('admin.notifications.destroy.all'));
+                const deleteAllButton = wrapper.querySelector('[data-delete-all]');
                 const selectAll = tableElement.querySelector('.notification-select-all');
 
                 function rowBoxes() {
@@ -899,29 +912,81 @@
                     refreshSelection();
                 });
 
-                bulkDelete.addEventListener('click', async function () {
-                    const ids = selectedIds();
+                bulkButtons.forEach(function (bulkDelete) {
+                    bulkDelete.addEventListener('click', async function () {
+                        const ids = selectedIds();
 
-                    if (ids.length === 0) {
+                        if (ids.length === 0) {
+                            return;
+                        }
+
+                        const forAll = bulkDelete.dataset.bulkDelete === 'send';
+                        const plural = ids.length === 1 ? '' : 's';
+                        const question = forAll
+                            ? 'Delete the ' + ids.length + ' selected message' + plural
+                                + ' for EVERY student who received them in the same send?\nThey will also disappear from the students\' app.'
+                            : 'Delete ' + ids.length + ' selected notification' + plural
+                                + '?\nThey will also disappear from the students\' app.';
+
+                        if (!window.confirm(question)) {
+                            return;
+                        }
+
+                        bulkButtons.forEach(button => { button.disabled = true; });
+
+                        try {
+                            await sendDelete(bulkDeleteUrl, { ids: ids, scope: forAll ? 'send' : 'one' });
+                        } catch (error) {
+                            console.error('Bulk delete failed:', error);
+                            window.alert('Could not delete the selected notifications. Please refresh the page and try again.');
+                        } finally {
+                            bulkButtons.forEach(button => { button.disabled = false; });
+                        }
+                    });
+                });
+
+                // One "Delete all" under the table: everything, or only the searched student index
+                function refreshDeleteAll() {
+                    const info = table.page.info();
+                    const search = table.search().trim();
+
+                    deleteAllButton.hidden = info.recordsDisplay === 0;
+                    deleteAllButton.textContent = search
+                        ? 'Delete all ' + info.recordsDisplay.toLocaleString() + ' matching "' + search + '"'
+                        : 'Delete all ' + info.recordsDisplay.toLocaleString() + ' notifications';
+                }
+
+                table.on('draw', refreshDeleteAll);
+
+                deleteAllButton.addEventListener('click', async function () {
+                    const info = table.page.info();
+                    const search = table.search().trim();
+                    const what = search
+                        ? info.recordsDisplay.toLocaleString() + ' notification(s) of students matching "' + search + '"'
+                        : 'ALL ' + info.recordsDisplay.toLocaleString() + ' pushed notifications';
+
+                    const typed = window.prompt(
+                        'This deletes ' + what + ', also from the students\' app. It cannot be undone.\n\nType DELETE to confirm:'
+                    );
+
+                    if (typed === null) {
                         return;
                     }
 
-                    const question = 'Delete ' + ids.length + ' selected notification' + (ids.length === 1 ? '' : 's')
-                        + '?\nThey will also disappear from the students\' app.';
-
-                    if (!window.confirm(question)) {
+                    if (typed.trim() !== 'DELETE') {
+                        window.alert('Nothing was deleted. Type DELETE in capital letters to confirm.');
                         return;
                     }
 
-                    bulkDelete.disabled = true;
+                    deleteAllButton.disabled = true;
 
                     try {
-                        await sendDelete(bulkDeleteUrl, { ids: ids });
+                        await sendDelete(deleteAllUrl, { search: search, confirm: 'DELETE' });
                     } catch (error) {
-                        console.error('Bulk delete failed:', error);
-                        window.alert('Could not delete the selected notifications. Please refresh the page and try again.');
+                        console.error('Delete all failed:', error);
+                        window.alert('Could not delete the notifications. Please refresh the page and try again.');
                     } finally {
-                        bulkDelete.disabled = false;
+                        deleteAllButton.disabled = false;
                     }
                 });
 
@@ -932,22 +997,14 @@
                         return;
                     }
 
-                    const forAll = button.dataset.scope === 'send';
-                    const question = forAll
-                        ? 'Delete this message for EVERY student who received it in the same send?\nIt will also disappear from their app.'
-                        : 'Delete this notification for this student?\nIt will also disappear from their app.';
-
-                    if (!window.confirm(question)) {
+                    if (!window.confirm('Delete this notification for this student?\nIt will also disappear from their app.')) {
                         return;
                     }
 
                     button.disabled = true;
 
                     try {
-                        await sendDelete(
-                            deleteUrl.replace('__ID__', button.dataset.deleteNotification),
-                            { scope: forAll ? 'send' : 'one' }
-                        );
+                        await sendDelete(deleteUrl.replace('__ID__', button.dataset.deleteNotification), {});
                     } catch (error) {
                         console.error('Delete notification failed:', error);
                         window.alert('Could not delete the notification. Please refresh the page and try again.');

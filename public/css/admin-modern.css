@@ -658,8 +658,35 @@ body.admin-page {
     margin-right: auto;
 }
 
+.admin-page .notification-table-footer {
+    display: flex;
+    justify-content: flex-start;
+    margin-top: 16px;
+    padding-top: 16px;
+    border-top: 1px solid var(--m-divider);
+}
+
+.admin-page .btn-danger-outline {
+    display: inline-flex;
+    align-items: center;
+    border: 1px solid var(--m-danger);
+    background: transparent;
+    color: var(--m-danger);
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.admin-page .btn-danger-outline:hover {
+    background: var(--m-danger-tint);
+}
+
+.admin-page .btn-danger-outline[hidden] {
+    display: none;
+}
+
 .admin-page .notification-actions button:disabled,
-.admin-page .notification-bulk-bar button:disabled {
+.admin-page .notification-bulk-bar button:disabled,
+.admin-page .notification-table-footer button:disabled {
     opacity: .55;
     cursor: wait;
 }

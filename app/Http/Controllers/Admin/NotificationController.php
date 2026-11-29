@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\CampaignTemplate;
 use App\Models\Notification;
 use App\Models\ScheduledCampaign;
+use App\Models\User;
 use App\Services\AdminService;
 use App\Services\FirebaseNotificationService;
 use Illuminate\Http\JsonResponse;
@@ -99,10 +100,7 @@ class NotificationController extends Controller
 
                 'actions' => '<div class="notification-actions">'
                     . '<button type="button" class="btn-danger btn-sm" data-delete-notification="'
-                    . $notification->id . '" data-scope="one">Delete</button>'
-                    . '<button type="button" class="btn-secondary btn-sm" data-delete-notification="'
-                    . $notification->id . '" data-scope="send" title="Delete this message for every student who received it">'
-                    . 'Delete for all</button>'
+                    . $notification->id . '">Delete</button>'
                     . '</div>',
             ];
         })->values();
@@ -116,51 +114,86 @@ class NotificationController extends Controller
     }
 
     /**
-     * Bulk delete: the notifications ticked in the table (one page at most).
+     * Bulk delete of the notifications ticked in the table (one page at most).
+     * scope=send also deletes each ticked message for every other student who
+     * received it in the same send.
      */
     public function destroyMany(Request $request): JsonResponse
     {
         $validated = $request->validate([
             'ids' => ['required', 'array', 'min:1', 'max:100'],
             'ids.*' => ['integer', 'min:1'],
+            'scope' => ['nullable', 'in:one,send'],
         ]);
 
-        $deleted = Notification::query()
-            ->whereIn('id', array_unique($validated['ids']))
-            ->delete();
+        $ids = array_unique($validated['ids']);
 
-        return response()->json([
-            'success' => true,
-            'deleted' => $deleted,
-            'total' => Notification::count(),
-            'message' => $deleted === 1
-                ? 'Notification deleted.'
-                : "{$deleted} notifications deleted.",
-        ]);
+        if (($validated['scope'] ?? 'one') === 'send') {
+            $deleted = 0;
+
+            Notification::query()
+                ->whereIn('id', $ids)
+                ->get(['id', 'title', 'body', 'type', 'created_at'])
+                ->each(function (Notification $notification) use (&$deleted) {
+                    $deleted += $this->sameSendQuery($notification)->delete();
+                });
+        } else {
+            $deleted = Notification::query()->whereIn('id', $ids)->delete();
+        }
+
+        return $this->deletedResponse($deleted);
     }
 
     /**
-     * Delete a pushed notification from the history (and from the student's
-     * in-app inbox). scope=send also deletes the same message sent to other
-     * students in the same send: same title, body and type within 2 minutes.
+     * "Delete all" under the table: every notification, or only those of the
+     * students matching the current student-index search.
      */
-    public function destroy(Request $request, Notification $notification): JsonResponse
+    public function destroyAll(Request $request): JsonResponse
     {
-        $scope = $request->input('scope') === 'send' ? 'send' : 'one';
+        $validated = $request->validate([
+            'search' => ['nullable', 'string', 'max:100'],
+            'confirm' => ['required', 'in:DELETE'],
+        ]);
 
-        if ($scope === 'send') {
-            $sentAt = $notification->created_at;
+        $query = Notification::query();
+        $search = trim((string) ($validated['search'] ?? ''));
 
-            $deleted = Notification::query()
-                ->where('title', $notification->title)
-                ->where('body', $notification->body)
-                ->where('type', $notification->type)
-                ->whereBetween('created_at', [$sentAt->copy()->subMinutes(2), $sentAt->copy()->addMinutes(2)])
-                ->delete();
-        } else {
-            $deleted = (int) $notification->delete();
+        // Same filter as the table's search box (AdminRepository::getPushedNotificationsTable)
+        if ($search !== '') {
+            $query->whereIn(
+                'user_id',
+                User::query()->select('id')->where('stud_index', 'like', '%' . addcslashes($search, '%_\\') . '%')
+            );
         }
 
+        return $this->deletedResponse($query->delete());
+    }
+
+    /**
+     * Delete one pushed notification (also removes it from the student's in-app inbox).
+     */
+    public function destroy(Notification $notification): JsonResponse
+    {
+        return $this->deletedResponse((int) $notification->delete());
+    }
+
+    /**
+     * The same message sent to other students in the same send:
+     * same title, body and type within 2 minutes.
+     */
+    private function sameSendQuery(Notification $notification)
+    {
+        $sentAt = $notification->created_at;
+
+        return Notification::query()
+            ->where('title', $notification->title)
+            ->where('body', $notification->body)
+            ->where('type', $notification->type)
+            ->whereBetween('created_at', [$sentAt->copy()->subMinutes(2), $sentAt->copy()->addMinutes(2)]);
+    }
+
+    private function deletedResponse(int $deleted): JsonResponse
+    {
         return response()->json([
             'success' => true,
             'deleted' => $deleted,
