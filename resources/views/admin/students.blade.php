@@ -343,7 +343,7 @@
                         <p>
                             Creates a Moodle account for every SIS student in the selected batch who does not
                             have one yet. Username is the student ID and the password is
-                            <code>&lt;student ID&gt;@@FUni</code>. Students already in Moodle (same username or
+                            <code>&lt;student ID&gt;@FUni</code>. Students already in Moodle (same username or
                             ID number) are never added again.
                         </p>
                     </div>
@@ -782,7 +782,7 @@
                         }
 
                         if (!window.confirm('Create ' + fmt(toCreate) + ' Moodle account(s) for batch ' + form.batch.value
-                            + '?\nPassword for each: <student ID>@@FUni')) {
+                            + '?\nPassword for each: <student ID>@FUni')) {
                             return;
                         }
 

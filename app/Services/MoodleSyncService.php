@@ -16,7 +16,7 @@ use Illuminate\Support\Facades\Schema;
  *
  * Accounts are filled the same way as the existing student accounts:
  *   username    = stud_id (lowercase, as Moodle requires)
- *   password    = bcrypt("{stud_id}@@FUni")      (Moodle and the app both verify bcrypt)
+ *   password    = bcrypt("{stud_id}@FUni")       (Moodle and the app both verify bcrypt)
  *   idnumber    = stud_id
  *   firstname   = stud_name
  *   lastname    = stud_surname + familyname
@@ -31,7 +31,10 @@ class MoodleSyncService
     /** Students created per request: bcrypt takes ~60 ms each, so ~3 s per call */
     public const CHUNK_SIZE = 50;
 
-    public const PASSWORD_SUFFIX = '@@FUni';
+    public const PASSWORD_SUFFIX = '@FUni';
+
+    /** Suffix used by the first version of the sync; see moodle:fix-sync-passwords */
+    public const OLD_PASSWORD_SUFFIX = '@@FUni';
 
     private const EMAIL_DOMAIN = 'futureuni.com';
 
