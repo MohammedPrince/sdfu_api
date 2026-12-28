@@ -633,7 +633,7 @@ body.admin-page {
     vertical-align: middle;
 }
 
-.admin-page .notification-history-table tbody tr.is-selected > td {
+.admin-page .notification-history-table tbody tr.is-selected>td {
     background: var(--m-burgundy-tint);
 }
 
@@ -654,7 +654,7 @@ body.admin-page {
     display: none;
 }
 
-.admin-page .notification-bulk-bar > span {
+.admin-page .notification-bulk-bar>span {
     margin-right: auto;
 }
 
@@ -767,7 +767,7 @@ body.admin-page {
 .admin-page .settings-table td,
 .admin-page .admin-table td,
 .admin-page .students-table tbody td,
-.admin-page .admin-content table.dataTable > tbody > tr > td {
+.admin-page .admin-content table.dataTable>tbody>tr>td {
     padding: 14px 16px;
     border-bottom: 1px solid var(--m-divider);
     color: var(--m-text-2);
@@ -777,7 +777,7 @@ body.admin-page {
 .admin-page .settings-table tbody tr:hover,
 .admin-page .admin-table tbody tr:hover,
 .admin-page .students-table tbody tr:hover,
-.admin-page .admin-content table.dataTable > tbody > tr:hover > * {
+.admin-page .admin-content table.dataTable>tbody>tr:hover>* {
     background: #fcfafa;
     box-shadow: none;
 }
@@ -1039,8 +1039,8 @@ body.admin-page {
     background: #d9cfcd;
 }
 
-.admin-page .switch input:checked + .slider,
-.admin-page .manage-page .switch input:checked + .slider {
+.admin-page .switch input:checked+.slider,
+.admin-page .manage-page .switch input:checked+.slider {
     background: var(--m-burgundy);
 }
 
@@ -1400,16 +1400,16 @@ body.admin-page {
     color: var(--m-burgundy);
 }
 
-.admin-page .details-list > div,
+.admin-page .details-list>div,
 .admin-page .device-item,
 .admin-page .report-list-row {
     border-color: var(--m-divider);
 }
 
 .admin-page .semester-report-item,
-.admin-page .application-report-grid > div,
-.admin-page .device-summary > div,
-.admin-page .visitor-report-grid > div {
+.admin-page .application-report-grid>div,
+.admin-page .device-summary>div,
+.admin-page .visitor-report-grid>div {
     border: 0;
     border-radius: 12px;
     background: var(--m-bg);
@@ -1618,7 +1618,7 @@ body.admin-page {
     background: var(--m-surface);
 }
 
-.admin-page .campaign-template-group > summary {
+.admin-page .campaign-template-group>summary {
     color: var(--m-text);
     font-weight: 600;
 }
@@ -2135,7 +2135,7 @@ body.admin-page {
     gap: 10px;
 }
 
-.rpt-tiles > div {
+.rpt-tiles>div {
     display: flex;
     flex-direction: column;
     gap: 4px;
@@ -2569,6 +2569,168 @@ body.admin-page {
 
     .admin-page .admin-sidebar {
         transition: none;
+    }
+}
+
+/* ---------------------------------------------------------
+   Students → Sync to Moodle
+   --------------------------------------------------------- */
+
+.admin-page .moodle-sync-card {
+    max-width: 1100px;
+}
+
+.admin-page .moodle-sync-card code {
+    padding: 1px 6px;
+    border-radius: 6px;
+    background: var(--m-gold-tint);
+    color: var(--m-gold-ink);
+    font-size: 13px;
+}
+
+.admin-page .moodle-sync-form .form-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 16px;
+}
+
+.admin-page .moodle-sync-check {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    margin: 16px 0 0;
+    color: var(--m-text-2);
+    font-size: 14px;
+    cursor: pointer;
+}
+
+.admin-page .moodle-sync-check input {
+    width: 18px;
+    height: 18px;
+    margin-top: 1px;
+    accent-color: var(--m-burgundy);
+}
+
+.admin-page .moodle-sync-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-top: 20px;
+}
+
+.admin-page .moodle-sync-actions [hidden],
+.admin-page .moodle-sync-message[hidden],
+.admin-page .moodle-sync-result[hidden],
+.admin-page .moodle-sync-progress[hidden],
+.admin-page [data-sync-sample-wrap][hidden] {
+    display: none;
+}
+
+.admin-page .moodle-sync-message {
+    margin: 18px 0 0;
+    padding: 12px 14px;
+    border-radius: var(--m-radius-sm);
+    background: var(--m-surface-2);
+    color: var(--m-text-2);
+    font-size: 14px;
+}
+
+.admin-page .moodle-sync-message[data-kind="success"] {
+    background: var(--m-success-tint);
+    color: var(--m-success);
+}
+
+.admin-page .moodle-sync-message[data-kind="error"] {
+    background: var(--m-danger-tint);
+    color: var(--m-danger);
+}
+
+.admin-page .moodle-sync-result {
+    margin-top: 22px;
+    padding-top: 22px;
+    border-top: 1px solid var(--m-divider);
+}
+
+.admin-page .moodle-sync-stats {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px;
+}
+
+.admin-page .moodle-sync-stats>div {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 14px 16px;
+    border: 1px solid var(--m-border);
+    border-radius: var(--m-radius-sm);
+    background: var(--m-surface-2);
+}
+
+.admin-page .moodle-sync-stats>div.is-highlight {
+    border-color: var(--m-burgundy);
+    background: var(--m-burgundy-tint);
+}
+
+.admin-page .moodle-sync-stats strong {
+    color: var(--m-text);
+    font-size: 24px;
+    font-variant-numeric: tabular-nums;
+}
+
+.admin-page .moodle-sync-stats span,
+.admin-page .moodle-sync-skips {
+    color: var(--m-muted);
+    font-size: 13px;
+}
+
+.admin-page .moodle-sync-skips:empty {
+    display: none;
+}
+
+.admin-page .moodle-sync-progress {
+    margin-top: 18px;
+}
+
+.admin-page .moodle-sync-progress-bar {
+    height: 10px;
+    overflow: hidden;
+    border-radius: 999px;
+    background: var(--m-divider);
+}
+
+.admin-page .moodle-sync-progress-bar span {
+    display: block;
+    width: 0;
+    height: 100%;
+    border-radius: inherit;
+    background: var(--m-burgundy);
+    transition: width .3s ease;
+}
+
+.admin-page .moodle-sync-progress p {
+    margin: 8px 0 0;
+    color: var(--m-text-2);
+    font-size: 14px;
+    font-variant-numeric: tabular-nums;
+}
+
+.admin-page [data-sync-sample-wrap] {
+    margin-top: 20px;
+}
+
+.admin-page [data-sync-sample-wrap] h4 {
+    margin: 0 0 10px;
+    font-size: 14px;
+}
+
+@media (max-width: 900px) {
+    .admin-page .moodle-sync-form .form-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .admin-page .moodle-sync-stats {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
     }
 }
 

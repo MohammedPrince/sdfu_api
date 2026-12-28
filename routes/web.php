@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Admin\AuthController;
 use App\Http\Controllers\Admin\MainController;
+use App\Http\Controllers\Admin\MoodleSyncController;
 use App\Http\Controllers\Admin\NotificationController;
 use App\Http\Controllers\Admin\ScheduledCampaignController;
 use App\Http\Controllers\Admin\AdminPermissionController;
@@ -196,6 +197,14 @@ Route::prefix('admin')->name('admin.')->group(function () {
             // Server-side data for the Students DataTable (must stay above /students/{studentId})
             Route::get('/students/data', [MainController::class, 'studentsData'])
                 ->name('students.data');
+
+            // Sync to Moodle tab: create Moodle accounts for SIS students
+            Route::post('/students/moodle-sync/preview', [MoodleSyncController::class, 'preview'])
+                ->name('students.moodle-sync.preview');
+
+            Route::post('/students/moodle-sync/run', [MoodleSyncController::class, 'run'])
+                ->middleware('throttle:60,1')
+                ->name('students.moodle-sync.run');
 
             Route::get('/students/{studentId}', [MainController::class, 'showStudents'])
                 ->name('students.show');

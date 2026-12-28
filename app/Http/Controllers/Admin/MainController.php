@@ -7,6 +7,7 @@ use App\Http\Controllers\Controller;
 use App\Models\SystemSetting;
 use App\Models\User;
 use App\Services\AdminService;
+use App\Services\MoodleSyncService;
 use Carbon\Carbon;
 use Illuminate\Validation\Rule;
 use Illuminate\Http\JsonResponse;
@@ -346,12 +347,16 @@ class MainController extends Controller
         $majors = $this->adminService->getMajors();
         $batches = $this->adminService->getStudentBatches();
 
+        // "Sync to Moodle" tab: batches come from the SIS, not from app users
+        $sisBatches = app(MoodleSyncService::class)->batches();
+
         return view('admin.students', compact(
             'students',
             'faculties',
             'majors',
             'batches',
-            'filters'
+            'filters',
+            'sisBatches'
         ));
     }
     /**

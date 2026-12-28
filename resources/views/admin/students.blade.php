@@ -24,6 +24,19 @@
             </div>
         @endif
 
+        <div class="admin-tabs" role="tablist" aria-label="Student tools" data-student-tabs>
+
+            <button type="button" class="admin-tab" role="tab" id="tab-accounts" aria-controls="panel-accounts"
+                data-tab="accounts" aria-selected="true">Student accounts</button>
+
+            <button type="button" class="admin-tab" role="tab" id="tab-moodle" aria-controls="panel-moodle"
+                data-tab="moodle" aria-selected="false" tabindex="-1">Sync to Moodle</button>
+
+        </div>
+
+        <div class="admin-tab-panel" role="tabpanel" id="panel-accounts" aria-labelledby="tab-accounts"
+            data-tab-panel="accounts">
+
         <div class="manage-settings-grid">
 
             {{-- =====================================================
@@ -313,6 +326,118 @@
 
         </div>
 
+        </div>{{-- /panel-accounts --}}
+
+
+        {{-- =====================================================
+             SYNC TO MOODLE: create Moodle accounts for SIS students
+             ===================================================== --}}
+        <div class="admin-tab-panel" role="tabpanel" id="panel-moodle" aria-labelledby="tab-moodle"
+            data-tab-panel="moodle" hidden>
+
+            <div class="admin-card moodle-sync-card">
+
+                <div class="admin-card-header">
+                    <div>
+                        <h3>Sync students from SIS to Moodle</h3>
+                        <p>
+                            Creates a Moodle account for every SIS student in the selected batch who does not
+                            have one yet. Username is the student ID and the password is
+                            <code>&lt;student ID&gt;@@FUni</code>. Students already in Moodle (same username or
+                            ID number) are never added again.
+                        </p>
+                    </div>
+                </div>
+
+                <form class="moodle-sync-form" data-moodle-sync-form novalidate>
+
+                    <div class="form-grid">
+
+                        <div class="form-group">
+                            <label for="sync_batch">Batch <span aria-hidden="true">*</span></label>
+                            <select id="sync_batch" name="batch" class="form-control" required>
+                                <option value="">Select batch</option>
+                                @foreach ($sisBatches as $sisBatch)
+                                    <option value="{{ $sisBatch->batch }}">
+                                        {{ $sisBatch->batch }} ({{ number_format($sisBatch->students) }} students)
+                                    </option>
+                                @endforeach
+                            </select>
+                        </div>
+
+                        <div class="form-group">
+                            <label for="sync_faculty_code">Faculty</label>
+                            <select id="sync_faculty_code" name="faculty_code" class="form-control">
+                                <option value="">All faculties</option>
+                                @foreach ($faculties as $faculty)
+                                    <option value="{{ $faculty->faculty_code }}">{{ $faculty->faculty_desc_e }}</option>
+                                @endforeach
+                            </select>
+                        </div>
+
+                        <div class="form-group">
+                            <label for="sync_major_code">Major</label>
+                            <select id="sync_major_code" name="major_code" class="form-control" disabled>
+                                <option value="">All majors</option>
+                            </select>
+                        </div>
+
+                    </div>
+
+                    <label class="moodle-sync-check">
+                        <input type="checkbox" name="skip_inactive" value="1" checked>
+                        <span>Skip students whose SIS status is Not Active, Dismissed, Withdrawn or Left</span>
+                    </label>
+
+                    <div class="moodle-sync-actions">
+                        <button type="submit" class="btn-secondary" data-sync-preview>Preview</button>
+                        <button type="button" class="btn-primary" data-sync-run hidden>Create accounts</button>
+                        <button type="button" class="btn-secondary" data-sync-stop hidden>Stop</button>
+                    </div>
+
+                </form>
+
+                <p class="moodle-sync-message" data-sync-message role="status" aria-live="polite" hidden></p>
+
+                {{-- Preview result --}}
+                <div class="moodle-sync-result" data-sync-result hidden>
+
+                    <div class="moodle-sync-stats">
+                        <div><strong data-stat="in_sis">0</strong><span>In SIS for this filter</span></div>
+                        <div><strong data-stat="already_in_moodle">0</strong><span>Already in Moodle</span></div>
+                        <div class="is-highlight"><strong data-stat="to_create">0</strong><span>To create</span></div>
+                        <div><strong data-stat="skipped">0</strong><span>Skipped</span></div>
+                    </div>
+
+                    <p class="moodle-sync-skips" data-sync-skips></p>
+
+                    <div class="moodle-sync-progress" data-sync-progress hidden>
+                        <div class="moodle-sync-progress-bar"><span data-sync-bar></span></div>
+                        <p data-sync-progress-text>0 created</p>
+                    </div>
+
+                    <div class="table-responsive" data-sync-sample-wrap>
+                        <h4>First accounts to be created</h4>
+                        <table class="settings-table moodle-sync-table">
+                            <thead>
+                                <tr>
+                                    <th>Username</th>
+                                    <th>Name</th>
+                                    <th>Email</th>
+                                    <th>Faculty</th>
+                                    <th>Batch</th>
+                                </tr>
+                            </thead>
+                            <tbody data-sync-sample></tbody>
+                        </table>
+                    </div>
+
+                </div>
+
+            </div>
+
+        </div>{{-- /panel-moodle --}}
+
         @push('scripts')
             <script>
                 window.adminMajorsUrl = @json(url('/admin/manage/majors'));
@@ -386,6 +511,318 @@
 
                     table.on('error.dt', function (event, settings, techNote, message) {
                         console.error('Students table error:', message);
+                    });
+                });
+            </script>
+
+            {{-- Tabs: Student accounts / Sync to Moodle --}}
+            <script>
+                document.addEventListener('DOMContentLoaded', function () {
+                    const tabList = document.querySelector('[data-student-tabs]');
+
+                    if (!tabList) {
+                        return;
+                    }
+
+                    const tabs = Array.from(tabList.querySelectorAll('[data-tab]'));
+                    const panels = Array.from(document.querySelectorAll('[data-tab-panel]'));
+                    const storageKey = 'admin.students.tab';
+
+                    function activate(name, focusTab) {
+                        if (!tabs.some(tab => tab.dataset.tab === name)) {
+                            name = tabs[0].dataset.tab;
+                        }
+
+                        tabs.forEach(function (tab) {
+                            const selected = tab.dataset.tab === name;
+                            tab.setAttribute('aria-selected', selected ? 'true' : 'false');
+                            tab.tabIndex = selected ? 0 : -1;
+                            if (selected && focusTab) {
+                                tab.focus();
+                            }
+                        });
+
+                        panels.forEach(function (panel) {
+                            panel.hidden = panel.dataset.tabPanel !== name;
+                        });
+
+                        // The students table was measured while hidden
+                        if (typeof DataTable !== 'undefined') {
+                            try {
+                                DataTable.tables({ visible: true, api: true }).columns.adjust().responsive.recalc();
+                            } catch (error) {
+                                // No visible table
+                            }
+                        }
+
+                        try {
+                            sessionStorage.setItem(storageKey, name);
+                        } catch (error) {
+                            // Storage unavailable: the tab just isn't remembered
+                        }
+                    }
+
+                    tabs.forEach(function (tab, index) {
+                        tab.addEventListener('click', () => activate(tab.dataset.tab, false));
+
+                        tab.addEventListener('keydown', function (event) {
+                            let next = null;
+                            if (event.key === 'ArrowRight') next = (index + 1) % tabs.length;
+                            if (event.key === 'ArrowLeft') next = (index - 1 + tabs.length) % tabs.length;
+                            if (event.key === 'Home') next = 0;
+                            if (event.key === 'End') next = tabs.length - 1;
+                            if (next !== null) {
+                                event.preventDefault();
+                                activate(tabs[next].dataset.tab, true);
+                            }
+                        });
+                    });
+
+                    let initial = '';
+                    try {
+                        initial = sessionStorage.getItem(storageKey) || '';
+                    } catch (error) {
+                        initial = '';
+                    }
+
+                    activate(initial || tabs[0].dataset.tab, false);
+                });
+            </script>
+
+            {{-- Sync to Moodle --}}
+            <script>
+                document.addEventListener('DOMContentLoaded', function () {
+                    const form = document.querySelector('[data-moodle-sync-form]');
+
+                    if (!form) {
+                        return;
+                    }
+
+                    const previewUrl = @json(route('admin.students.moodle-sync.preview'));
+                    const runUrl = @json(route('admin.students.moodle-sync.run'));
+                    const majorsUrl = @json(url('/admin/manage/majors'));
+                    const csrfToken = document.querySelector('meta[name="csrf-token"]')?.content || '';
+
+                    const facultySelect = form.querySelector('#sync_faculty_code');
+                    const majorSelect = form.querySelector('#sync_major_code');
+                    const previewButton = form.querySelector('[data-sync-preview]');
+                    const runButton = form.querySelector('[data-sync-run]');
+                    const stopButton = form.querySelector('[data-sync-stop]');
+                    const message = document.querySelector('[data-sync-message]');
+                    const result = document.querySelector('[data-sync-result]');
+                    const skips = document.querySelector('[data-sync-skips]');
+                    const sample = document.querySelector('[data-sync-sample]');
+                    const sampleWrap = document.querySelector('[data-sync-sample-wrap]');
+                    const progress = document.querySelector('[data-sync-progress]');
+                    const bar = document.querySelector('[data-sync-bar]');
+                    const progressText = document.querySelector('[data-sync-progress-text]');
+
+                    let previewed = null;   // filters the preview was made for
+                    let toCreate = 0;
+                    let running = false;
+                    let stopRequested = false;
+
+                    const fmt = n => Number(n).toLocaleString();
+
+                    function showMessage(text, kind) {
+                        message.textContent = text;
+                        message.dataset.kind = kind || 'info';
+                        message.hidden = !text;
+                    }
+
+                    function filters() {
+                        return {
+                            batch: form.batch.value,
+                            faculty_code: form.faculty_code.value || null,
+                            major_code: form.major_code.value || null,
+                            skip_inactive: form.skip_inactive.checked ? 1 : 0,
+                        };
+                    }
+
+                    async function post(url, payload) {
+                        const response = await fetch(url, {
+                            method: 'POST',
+                            headers: {
+                                'X-CSRF-TOKEN': csrfToken,
+                                'Accept': 'application/json',
+                                'Content-Type': 'application/json',
+                            },
+                            body: JSON.stringify(payload),
+                        });
+
+                        const body = await response.json().catch(() => ({}));
+
+                        if (!response.ok) {
+                            const firstError = body.errors ? Object.values(body.errors)[0][0] : null;
+                            throw new Error(firstError || body.message || ('HTTP ' + response.status));
+                        }
+
+                        return body;
+                    }
+
+                    function setBusy(busy) {
+                        running = busy;
+                        Array.from(form.elements).forEach(el => {
+                            if (el !== stopButton) el.disabled = busy;
+                        });
+                        if (!busy) {
+                            majorSelect.disabled = !facultySelect.value;
+                        }
+                        stopButton.hidden = !busy;
+                    }
+
+                    // Any filter change invalidates the preview
+                    form.addEventListener('change', function (event) {
+                        if (event.target === facultySelect) {
+                            loadMajors(facultySelect.value);
+                        }
+                        previewed = null;
+                        runButton.hidden = true;
+                    });
+
+                    async function loadMajors(facultyCode) {
+                        majorSelect.innerHTML = '<option value="">All majors</option>';
+                        majorSelect.disabled = true;
+
+                        if (!facultyCode) {
+                            return;
+                        }
+
+                        try {
+                            const response = await fetch(majorsUrl + '/' + encodeURIComponent(facultyCode), {
+                                headers: { 'Accept': 'application/json' },
+                            });
+                            const majors = await response.json();
+
+                            (Array.isArray(majors) ? majors : []).forEach(function (major) {
+                                const option = document.createElement('option');
+                                option.value = major.major_code;
+                                option.textContent = major.major_desc_e;
+                                majorSelect.appendChild(option);
+                            });
+                        } catch (error) {
+                            console.error('Majors failed to load:', error);
+                        } finally {
+                            majorSelect.disabled = running;
+                        }
+                    }
+
+                    function renderPreview(data) {
+                        result.hidden = false;
+                        progress.hidden = true;
+
+                        result.querySelector('[data-stat="in_sis"]').textContent = fmt(data.in_sis);
+                        result.querySelector('[data-stat="already_in_moodle"]').textContent = fmt(data.already_in_moodle);
+                        result.querySelector('[data-stat="to_create"]').textContent = fmt(data.to_create);
+                        result.querySelector('[data-stat="skipped"]').textContent =
+                            fmt(data.skipped_inactive + data.skipped_no_profile + data.skipped_no_name);
+
+                        const parts = [];
+                        if (data.skipped_inactive) parts.push(fmt(data.skipped_inactive) + ' inactive / dismissed / withdrawn / left');
+                        if (data.skipped_no_profile) parts.push(fmt(data.skipped_no_profile) + ' without a student_profile_e record');
+                        if (data.skipped_no_name) parts.push(fmt(data.skipped_no_name) + ' without a first name');
+                        skips.textContent = parts.length ? 'Skipped: ' + parts.join(', ') + '.' : '';
+
+                        sample.innerHTML = '';
+                        data.sample.forEach(function (row) {
+                            const tr = document.createElement('tr');
+                            [row.username, row.name, row.email, row.faculty, row.batch].forEach(function (value) {
+                                const td = document.createElement('td');
+                                td.textContent = value || '—';
+                                tr.appendChild(td);
+                            });
+                            sample.appendChild(tr);
+                        });
+                        sampleWrap.hidden = data.sample.length === 0;
+
+                        toCreate = data.to_create;
+                        runButton.hidden = toCreate === 0;
+                        runButton.textContent = 'Create ' + fmt(toCreate) + ' Moodle account' + (toCreate === 1 ? '' : 's');
+                    }
+
+                    form.addEventListener('submit', async function (event) {
+                        event.preventDefault();
+
+                        if (!form.batch.value) {
+                            showMessage('Select a batch first.', 'error');
+                            form.batch.focus();
+                            return;
+                        }
+
+                        setBusy(true);
+                        stopButton.hidden = true;
+                        showMessage('Checking SIS and Moodle…', 'info');
+
+                        try {
+                            const data = await post(previewUrl, filters());
+                            previewed = JSON.stringify(filters());
+                            renderPreview(data);
+                            showMessage(data.to_create
+                                ? fmt(data.to_create) + ' student(s) can be added to Moodle.'
+                                : 'Everyone in this selection already has a Moodle account.', data.to_create ? 'info' : 'success');
+                        } catch (error) {
+                            showMessage('Preview failed: ' + error.message, 'error');
+                        } finally {
+                            setBusy(false);
+                        }
+                    });
+
+                    stopButton.addEventListener('click', function () {
+                        stopRequested = true;
+                        stopButton.disabled = true;
+                        showMessage('Stopping after the current group of students…', 'info');
+                    });
+
+                    runButton.addEventListener('click', async function () {
+                        const current = JSON.stringify(filters());
+
+                        if (previewed !== current) {
+                            showMessage('The filters changed. Click Preview again first.', 'error');
+                            return;
+                        }
+
+                        if (!window.confirm('Create ' + fmt(toCreate) + ' Moodle account(s) for batch ' + form.batch.value
+                            + '?\nPassword for each: <student ID>@@FUni')) {
+                            return;
+                        }
+
+                        stopRequested = false;
+                        stopButton.disabled = false;
+                        setBusy(true);
+                        progress.hidden = false;
+                        sampleWrap.hidden = true;
+
+                        let created = 0;
+                        let attempted = 0;
+                        const total = Math.max(toCreate, 1);
+
+                        try {
+                            while (!stopRequested) {
+                                const chunk = await post(runUrl, JSON.parse(current));
+
+                                created += chunk.created;
+                                attempted += chunk.attempted;
+
+                                bar.style.width = Math.min(100, Math.round((attempted / total) * 100)) + '%';
+                                progressText.textContent = fmt(created) + ' created'
+                                    + (chunk.remaining ? ', ' + fmt(chunk.remaining) + ' left…' : '');
+
+                                if (chunk.attempted === 0 || chunk.remaining === 0) {
+                                    break;
+                                }
+                            }
+
+                            showMessage(stopRequested
+                                ? 'Stopped. ' + fmt(created) + ' Moodle account(s) were created.'
+                                : 'Done. ' + fmt(created) + ' Moodle account(s) created.', 'success');
+                        } catch (error) {
+                            showMessage('Stopped with an error after ' + fmt(created) + ' account(s): ' + error.message
+                                + '. Click Preview to see what is left, then run again.', 'error');
+                        } finally {
+                            setBusy(false);
+                            runButton.hidden = true;
+                            previewed = null;
+                        }
                     });
                 });
             </script>
