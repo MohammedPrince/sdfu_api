@@ -25,6 +25,9 @@ return Application::configure(basePath: dirname(__DIR__))
 
         ]);
 
+        // Maintenance bypass cookie (Server Tools) is read raw before the web middleware runs
+        $middleware->encryptCookies(except: ['laravel_maintenance']);
+
         // Smaller API responses: compact JSON + gzip when the app accepts it
         $middleware->api(append: [
             \App\Http\Middleware\CompactJsonResponse::class,

@@ -143,6 +143,27 @@
                 </span>
 
             </a>
+
+            <a href="{{ route('admin.server-tools') }}"
+                class="admin-nav-item {{ request()->is('admin/server-tools*') ? 'active' : '' }}">
+
+                <span class="admin-nav-icon">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+                        stroke-linecap="round" stroke-linejoin="round">
+                        <rect x="3" y="4" width="18" height="7" rx="2" />
+                        <rect x="3" y="13" width="18" height="7" rx="2" />
+                        <path d="M7 7.5H7.01" />
+                        <path d="M7 16.5H7.01" />
+                        <path d="M11 7.5H17" />
+                        <path d="M11 16.5H17" />
+                    </svg>
+                </span>
+
+                <span class="admin-nav-text">
+                    Server Tools
+                </span>
+
+            </a>
         @endif
 
 

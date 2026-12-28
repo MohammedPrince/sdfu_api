@@ -5,6 +5,7 @@ use App\Http\Controllers\Admin\MainController;
 use App\Http\Controllers\Admin\MoodleSyncController;
 use App\Http\Controllers\Admin\NotificationController;
 use App\Http\Controllers\Admin\ScheduledCampaignController;
+use App\Http\Controllers\Admin\ServerToolsController;
 use App\Http\Controllers\Admin\AdminPermissionController;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Route;
@@ -72,6 +73,32 @@ Route::prefix('admin')->name('admin.')->group(function () {
 
             Route::post('/permissions/{userId}', [AdminPermissionController::class, 'update'])
                 ->name('permissions.update');
+
+        });
+
+
+        /*
+        |--------------------------------------------------------------------------
+        | Server Tools (cache, migrate, maintenance, backups, logs)
+        |--------------------------------------------------------------------------
+        | Same access as User Permissions: role_id = 1 AND username = prince
+        |--------------------------------------------------------------------------
+        */
+
+        Route::middleware(['admin.permissions', 'throttle:30,1'])->prefix('server-tools')->name('server-tools')->group(function () {
+
+            Route::get('/', [ServerToolsController::class, 'index']);
+
+            Route::post('/run', [ServerToolsController::class, 'run'])->name('.run');
+            Route::post('/migrate', [ServerToolsController::class, 'migrate'])->name('.migrate');
+            Route::post('/maintenance', [ServerToolsController::class, 'maintenance'])->name('.maintenance');
+
+            Route::post('/backups', [ServerToolsController::class, 'backup'])->name('.backup');
+            Route::get('/backups/{file}', [ServerToolsController::class, 'downloadBackup'])->name('.backup.download');
+            Route::delete('/backups/{file}', [ServerToolsController::class, 'deleteBackup'])->name('.backup.delete');
+
+            Route::get('/logs/{file}', [ServerToolsController::class, 'downloadLog'])->name('.log.download');
+            Route::delete('/logs/{file}', [ServerToolsController::class, 'clearLog'])->name('.log.clear');
 
         });
 

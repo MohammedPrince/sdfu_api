@@ -2755,6 +2755,239 @@ body.admin-page {
     }
 }
 
+/* =========================================================
+   Server Tools
+   ========================================================= */
+
+.admin-page .server-tools .admin-card {
+    margin-bottom: 0;
+}
+
+.admin-page .tool-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 20px;
+    align-items: start;
+}
+
+.admin-page .tool-grid-2 {
+    grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+}
+
+.admin-page .tool-stack {
+    display: grid;
+    gap: 20px;
+}
+
+.admin-page .tool-facts {
+    display: grid;
+    gap: 0;
+    margin: 0;
+}
+
+.admin-page .tool-facts > div,
+.admin-page .tool-list > li {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--m-divider);
+}
+
+.admin-page .tool-facts > div:last-child,
+.admin-page .tool-list > li:last-child {
+    border-bottom: 0;
+}
+
+.admin-page .tool-facts dt {
+    color: var(--m-muted);
+    font-size: 13px;
+}
+
+.admin-page .tool-facts dd {
+    margin: 0;
+    font-weight: 600;
+    font-size: 13px;
+    text-align: right;
+    overflow-wrap: anywhere;
+}
+
+.admin-page .tool-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.admin-page .tool-list strong {
+    display: block;
+    font-size: 14px;
+    color: var(--m-text);
+}
+
+.admin-page .tool-list li > div > span {
+    display: block;
+    margin-top: 2px;
+    color: var(--m-muted);
+    font-size: 12.5px;
+}
+
+.admin-page .tool-actions form {
+    flex-shrink: 0;
+}
+
+.admin-page .tool-muted {
+    color: var(--m-muted);
+    font-size: 13px;
+}
+
+.admin-page .tool-disk {
+    flex-wrap: wrap;
+}
+
+.admin-page .tool-meter {
+    flex-basis: 100%;
+    height: 8px;
+    border-radius: 99px;
+    background: var(--m-divider);
+    overflow: hidden;
+}
+
+.admin-page .tool-meter span {
+    display: block;
+    height: 100%;
+    border-radius: 99px;
+    background: var(--m-success);
+}
+
+.admin-page .tool-meter span.is-high {
+    background: var(--m-danger);
+}
+
+.admin-page .tool-tab-count {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 20px;
+    height: 20px;
+    margin-left: 6px;
+    padding: 0 6px;
+    border-radius: 99px;
+    background: var(--m-gold-tint);
+    color: var(--m-gold-ink);
+    font-size: 12px;
+    font-weight: 700;
+}
+
+.admin-page .tool-inline {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 16px;
+}
+
+.admin-page .tool-inline .form-control {
+    width: auto;
+    min-width: 200px;
+    flex: 0 1 auto;
+}
+
+.admin-page .tool-confirm-form label {
+    display: block;
+    margin-bottom: 8px;
+    font-size: 13px;
+    color: var(--m-text-2, var(--m-text));
+}
+
+.admin-page .tool-code-list {
+    margin: 8px 0 16px;
+    padding: 10px 14px;
+    list-style: none;
+    border-radius: var(--m-radius-sm);
+    background: var(--m-surface-2, var(--m-bg));
+    font-size: 12.5px;
+}
+
+.admin-page .tool-row-actions {
+    display: flex;
+    gap: 6px;
+}
+
+.admin-page .tool-result {
+    margin-bottom: 20px;
+    border: 1px solid var(--m-border);
+    border-left: 4px solid var(--m-success);
+    border-radius: var(--m-radius-sm);
+    background: var(--m-surface);
+    overflow: hidden;
+}
+
+.admin-page .tool-result.is-failed {
+    border-left-color: var(--m-danger);
+}
+
+.admin-page .tool-result-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--m-divider);
+    font-size: 13px;
+}
+
+.admin-page .tool-result.is-ok .tool-result-head strong {
+    color: var(--m-success);
+}
+
+.admin-page .tool-result.is-failed .tool-result-head strong {
+    color: var(--m-danger);
+}
+
+.admin-page .tool-result-head span {
+    margin-left: auto;
+    color: var(--m-muted);
+}
+
+.admin-page .tool-result pre,
+.admin-page .tool-log {
+    margin: 0;
+    padding: 12px 14px;
+    background: #1f1416;
+    color: #f1ebea;
+    font: 12.5px/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    max-height: 320px;
+    overflow: auto;
+}
+
+.admin-page .tool-log {
+    max-height: 560px;
+    margin-bottom: 14px;
+    border-radius: var(--m-radius-sm);
+}
+
+@media (max-width: 1200px) {
+    .admin-page .tool-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 900px) {
+    .admin-page .tool-grid,
+    .admin-page .tool-grid-2 {
+        grid-template-columns: 1fr;
+    }
+
+    .admin-page .tool-inline .form-control {
+        width: 100%;
+        min-width: 0;
+        flex: 1 1 100%;
+    }
+}
+
 @media print {
 
     .admin-bottom-nav,
