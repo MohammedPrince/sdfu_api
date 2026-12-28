@@ -2761,17 +2761,51 @@ body.admin-page {
 
 .admin-page .server-tools .admin-card {
     margin-bottom: 0;
+    padding-bottom: 20px;
+}
+
+/* Cards here have no .settings-section wrapper: give the body the same inset as the header */
+.admin-page .server-tools .admin-card > :not(.admin-card-header) {
+    margin-left: 24px;
+    margin-right: 24px;
+}
+
+.admin-page .server-tools .admin-card > .admin-card-header {
+    margin-bottom: 8px;
+}
+
+.admin-page .server-tools .admin-card > .admin-card-header + p,
+.admin-page .server-tools .admin-card > .admin-card-header + form {
+    margin-top: 18px;
+}
+
+.admin-page .server-tools .admin-card > :last-child {
+    margin-bottom: 0;
 }
 
 .admin-page .tool-grid {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 20px;
+    align-items: stretch;
+}
+
+.admin-page .tool-grid-2 {
     align-items: start;
 }
 
 .admin-page .tool-grid-2 {
     grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+}
+
+.admin-page .tool-facts > div > dt,
+.admin-page .tool-list > li > strong {
+    flex-shrink: 0;
+}
+
+.admin-page .tool-list .status-badge {
+    flex-shrink: 0;
+    white-space: nowrap;
 }
 
 .admin-page .tool-stack {
@@ -2847,6 +2881,7 @@ body.admin-page {
 
 .admin-page .tool-meter {
     flex-basis: 100%;
+    margin-top: 2px;
     height: 8px;
     border-radius: 99px;
     background: var(--m-divider);
