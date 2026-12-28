@@ -633,8 +633,29 @@ body.admin-page {
     vertical-align: middle;
 }
 
-.admin-page .notification-history-table tbody tr.is-selected>td {
+.admin-page .notification-history-table tbody tr.is-selected>td,
+.admin-page .students-table tbody tr.is-selected>td {
     background: var(--m-burgundy-tint);
+}
+
+/* Students: Suspend from the app */
+.admin-page .btn-warning {
+    border: 1px solid #b7791f;
+    background: #fdf3e1;
+    color: #8a5a12;
+}
+
+.admin-page .btn-warning:hover {
+    border-color: #8a5a12;
+    background: #b7791f;
+    color: #ffffff;
+}
+
+.admin-page .status-badge.suspended,
+.admin-page .students-table .status-badge.suspended {
+    background: var(--m-gold-tint);
+    color: var(--m-gold-ink);
+    cursor: help;
 }
 
 .admin-page .notification-bulk-bar {

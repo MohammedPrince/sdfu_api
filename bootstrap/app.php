@@ -21,6 +21,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'admin' => \App\Http\Middleware\AdminMiddleware::class,
             'menu' => \App\Http\Middleware\AdminMenuPermission::class,
             'admin.permissions' => \App\Http\Middleware\ManageAdminPermissions::class,
+            'student.not_suspended' => \App\Http\Middleware\EnsureStudentNotSuspended::class,
 
         ]);
 

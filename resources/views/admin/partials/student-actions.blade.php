@@ -24,6 +24,26 @@
         </form>
     @endif
 
+    @if ($student->is_active)
+        @if ($student->suspended_at)
+            <form method="POST" action="{{ route('admin.students.suspend', $studentKey) }}"
+                onsubmit="return confirm('Unsuspend this student? They will be able to log in to the app again.');">
+                @csrf
+                @method('PATCH')
+                <input type="hidden" name="action" value="unsuspend">
+                <button type="submit" class="btn btn-sm btn-success">Unsuspend</button>
+            </form>
+        @else
+            <form method="POST" action="{{ route('admin.students.suspend', $studentKey) }}" data-suspend-form>
+                @csrf
+                @method('PATCH')
+                <input type="hidden" name="action" value="suspend">
+                <input type="hidden" name="reason" value="">
+                <button type="submit" class="btn btn-sm btn-warning">Suspend</button>
+            </form>
+        @endif
+    @endif
+
     <form method="POST" action="{{ route('admin.students.status', $studentKey) }}"
         onsubmit="return confirm('{{ $student->is_active ? 'Are you sure you want to DELETE this account?' : 'Are you sure you want to RESTORE this account?' }}');">
         @csrf

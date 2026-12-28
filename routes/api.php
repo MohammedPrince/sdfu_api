@@ -17,7 +17,7 @@ Route::prefix('student')->middleware('JsonRes')->group(function () {
     Route::post('/login', [MainController::class, 'login']);
 
     // Protected
-    Route::middleware('auth:sanctum')->group(function () {
+    Route::middleware(['auth:sanctum', 'student.not_suspended'])->group(function () {
 
         //Main data. App launch
         Route::post('/mainData', [MainController::class, 'mainData']);

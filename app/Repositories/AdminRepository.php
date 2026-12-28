@@ -354,7 +354,7 @@ class AdminRepository
             'major' => $query->orderBy('major_code', $direction),
             'batch' => $query->orderBy('batch', $direction),
             'semester' => $query->orderBy('semester', $direction),
-            'status' => $query->orderBy('is_active', $direction),
+            'status' => $query->orderBy('is_active', $direction)->orderBy('suspended_at', $direction === 'asc' ? 'desc' : 'asc'),
             'devices' => $query->orderBy('devices_count', $direction),
             'last_activity' => $query->orderBy('devices_max_last_seen_at', $direction),
             default => $query->orderBy('name', $direction),
@@ -470,10 +470,11 @@ class AdminRepository
             $filters['status'] !== ''
         ) {
 
-            $query->where(
-                'is_active',
-                (bool) $filters['status']
-            );
+            match ((string) $filters['status']) {
+                'suspended' => $query->where('is_active', true)->whereNotNull('suspended_at'),
+                '1' => $query->where('is_active', true)->whereNull('suspended_at'),
+                default => $query->where('is_active', false),
+            };
         }
 
         return $query;
@@ -542,7 +543,9 @@ class AdminRepository
 
             $student->account_active = (bool) $student->is_active;
 
-            $student->account_status = $student->is_active ? 'Active' : 'Inactive';
+            $student->account_status = !$student->is_active
+                ? 'Inactive'
+                : ($student->suspended_at ? 'Suspended' : 'Active');
         }
     }
 
@@ -636,6 +639,56 @@ class AdminRepository
             'message' => $newStatus
                 ? 'Student account enabled successfully.'
                 : 'Student account disabled successfully.',
+        ];
+    }
+
+    /**
+     * Suspend or unsuspend students. Suspending also revokes every token, so the
+     * app is signed out at once; the student cannot log in again until unsuspended.
+     *
+     * @param  int[]  $studentIds
+     */
+    public function setStudentsSuspended(array $studentIds, bool $suspend, ?string $reason = null): array
+    {
+        $ids = User::query()
+            ->where('role_id', Helper::STUDENT_ROLE)
+            ->whereIn('id', array_unique(array_map('intval', $studentIds)))
+            ->when($suspend, fn ($q) => $q->whereNull('suspended_at'), fn ($q) => $q->whereNotNull('suspended_at'))
+            ->pluck('id')
+            ->all();
+
+        if ($ids === []) {
+            return [
+                'success' => true,
+                'count' => 0,
+                'message' => $suspend
+                    ? 'The selected students are already suspended.'
+                    : 'The selected students are not suspended.',
+            ];
+        }
+
+        User::query()->whereIn('id', $ids)->update([
+            'suspended_at' => $suspend ? now() : null,
+            'suspension_reason' => $suspend ? $reason : null,
+        ]);
+
+        if ($suspend) {
+            \Laravel\Sanctum\PersonalAccessToken::query()
+                ->where('tokenable_type', User::class)
+                ->whereIn('tokenable_id', $ids)
+                ->delete();
+        }
+
+        $count = count($ids);
+        $label = $count === 1 ? '1 student' : $count . ' students';
+
+        return [
+            'success' => true,
+            'count' => $count,
+            'ids' => $ids,
+            'message' => $suspend
+                ? "Suspended {$label} and signed them out of the app."
+                : "Unsuspended {$label}. They can log in to the app again.",
         ];
     }
 

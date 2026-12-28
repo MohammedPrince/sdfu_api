@@ -209,6 +209,13 @@ Route::prefix('admin')->name('admin.')->group(function () {
             Route::get('/students/{studentId}', [MainController::class, 'showStudents'])
                 ->name('students.show');
 
+            // Suspend from the app: selected rows (JSON) and a single row
+            Route::post('/students/suspend', [MainController::class, 'suspendStudents'])
+                ->name('students.suspend-bulk');
+
+            Route::patch('/students/{studentId}/suspend', [MainController::class, 'suspendStudent'])
+                ->name('students.suspend');
+
             Route::patch('/students/{studentId}/status', [MainController::class, 'updateStudentAccountStatus'])
                 ->name('students.status');
 

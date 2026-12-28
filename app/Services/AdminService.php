@@ -166,6 +166,14 @@ class AdminService
         return $this->adminRepository->toggleStudentAccountStatus($studentId);
     }
 
+    /**
+     * @param  int[]  $studentIds
+     */
+    public function setStudentsSuspended(array $studentIds, bool $suspend, ?string $reason = null): array
+    {
+        return $this->adminRepository->setStudentsSuspended($studentIds, $suspend, $reason);
+    }
+
     public function forceLogout(int $studentId)
     {
         return $this->adminRepository->forceLogout($studentId);

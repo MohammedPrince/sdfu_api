@@ -222,6 +222,10 @@
                                         Active
                                     </option>
 
+                                    <option value="suspended" @selected(($filters['status'] ?? '') === 'suspended')>
+                                        Suspended
+                                    </option>
+
                                     <option value="0" @selected(($filters['status'] ?? '') === '0')>
                                         Inactive
                                     </option>
@@ -282,6 +286,18 @@
 
                 </div>
 
+                {{-- Shown while rows are ticked --}}
+                <div class="notification-bulk-bar" data-students-select-bar hidden>
+                    <span><strong data-selected-count>0</strong> selected</span>
+                    <button type="button" class="btn btn-sm btn-warning" data-bulk-suspend="suspend">
+                        Suspend selected
+                    </button>
+                    <button type="button" class="btn btn-sm btn-success" data-bulk-suspend="unsuspend">
+                        Unsuspend selected
+                    </button>
+                    <button type="button" class="btn btn-sm btn-light" data-clear-selection>Clear</button>
+                </div>
+
                 {{-- Server-side DataTable: filters above + search box below apply to all students --}}
                 <div class="table-responsive students-datatable-wrapper">
 
@@ -290,6 +306,10 @@
 
                         <thead>
                             <tr>
+                                <th data-priority="1" data-orderable="false" class="notification-select-cell">
+                                    <input type="checkbox" class="notification-select-all" data-select-all-students
+                                        aria-label="Select all students on this page">
+                                </th>
                                 <th data-priority="1">Student</th>
                                 <th data-priority="6">Faculty</th>
                                 <th data-priority="5">Major</th>
@@ -468,7 +488,7 @@
                         searchDelay: 400,
                         pageLength: 10,
                         lengthMenu: [10, 25, 50, 100],
-                        order: [[0, 'asc']],
+                        order: [[1, 'asc']],
 
                         ajax: {
                             url: @json(route('admin.students.data')),
@@ -478,6 +498,7 @@
                         },
 
                         columns: [
+                            { data: 'select', orderable: false, searchable: false, className: 'notification-select-cell' },
                             { data: 'student' },
                             { data: 'faculty' },
                             { data: 'major' },
@@ -511,6 +532,132 @@
 
                     table.on('error.dt', function (event, settings, techNote, message) {
                         console.error('Students table error:', message);
+                    });
+
+                    /* ---------- Suspend: selected rows ---------- */
+
+                    const csrfToken = document.querySelector('meta[name="csrf-token"]')?.content
+                        || @json(csrf_token());
+                    const suspendUrl = @json(route('admin.students.suspend-bulk'));
+                    const selectBar = document.querySelector('[data-students-select-bar]');
+                    const selectedCount = selectBar.querySelector('[data-selected-count]');
+                    const selectAll = tableElement.querySelector('[data-select-all-students]');
+
+                    function rowBoxes() {
+                        return Array.from(tableElement.querySelectorAll('tbody .student-select'));
+                    }
+
+                    function refreshSelection() {
+                        const boxes = rowBoxes();
+                        const ticked = boxes.filter(box => box.checked);
+
+                        selectBar.hidden = ticked.length === 0;
+                        selectedCount.textContent = ticked.length;
+
+                        boxes.forEach(box => box.closest('tr').classList.toggle('is-selected', box.checked));
+
+                        selectAll.checked = boxes.length > 0 && ticked.length === boxes.length;
+                        selectAll.indeterminate = ticked.length > 0 && ticked.length < boxes.length;
+                    }
+
+                    // Every redraw (paging, search, sort, reload) starts with nothing ticked
+                    table.on('draw', refreshSelection);
+
+                    // A tick must not open/close the Responsive details row of its cell
+                    tableElement.addEventListener('click', function (event) {
+                        if (event.target.matches('.student-select, [data-select-all-students]')) {
+                            event.stopPropagation();
+                        }
+                    }, true);
+
+                    tableElement.addEventListener('change', function (event) {
+                        if (event.target === selectAll) {
+                            rowBoxes().forEach(box => { box.checked = selectAll.checked; });
+                        }
+                        if (event.target.matches('.student-select, [data-select-all-students]')) {
+                            refreshSelection();
+                        }
+                    });
+
+                    selectBar.querySelector('[data-clear-selection]').addEventListener('click', function () {
+                        rowBoxes().forEach(box => { box.checked = false; });
+                        refreshSelection();
+                    });
+
+                    selectBar.querySelectorAll('[data-bulk-suspend]').forEach(function (button) {
+                        button.addEventListener('click', async function () {
+                            const action = button.dataset.bulkSuspend;
+                            const ids = rowBoxes().filter(box => box.checked).map(box => Number(box.value));
+
+                            if (ids.length === 0) {
+                                return;
+                            }
+
+                            let reason = null;
+
+                            if (action === 'suspend') {
+                                reason = window.prompt(
+                                    'Suspend ' + ids.length + ' student(s) from the app?\n'
+                                    + 'They are signed out now and cannot log in until unsuspended.\n\n'
+                                    + 'Reason (optional):', ''
+                                );
+                                if (reason === null) {
+                                    return;
+                                }
+                            } else if (!window.confirm('Unsuspend ' + ids.length + ' student(s)? They will be able to log in again.')) {
+                                return;
+                            }
+
+                            selectBar.querySelectorAll('button').forEach(b => { b.disabled = true; });
+
+                            try {
+                                const response = await fetch(suspendUrl, {
+                                    method: 'POST',
+                                    headers: {
+                                        'X-CSRF-TOKEN': csrfToken,
+                                        'Accept': 'application/json',
+                                        'Content-Type': 'application/json',
+                                    },
+                                    body: JSON.stringify({ ids: ids, action: action, reason: reason ? reason.trim() : null }),
+                                });
+
+                                const result = await response.json().catch(() => ({}));
+
+                                if (!response.ok) {
+                                    throw new Error(result.message || ('HTTP ' + response.status));
+                                }
+
+                                window.alert(result.message);
+                                table.ajax.reload(null, false);
+                            } catch (error) {
+                                window.alert('Could not update the students: ' + error.message);
+                            } finally {
+                                selectBar.querySelectorAll('button').forEach(b => { b.disabled = false; });
+                            }
+                        });
+                    });
+
+                    /* ---------- Suspend: one row (ask for an optional reason) ---------- */
+
+                    tableElement.addEventListener('submit', function (event) {
+                        const form = event.target.closest('[data-suspend-form]');
+
+                        if (!form) {
+                            return;
+                        }
+
+                        const reason = window.prompt(
+                            'Suspend this student from the app?\n'
+                            + 'They are signed out now and cannot log in until unsuspended.\n\n'
+                            + 'Reason (optional):', ''
+                        );
+
+                        if (reason === null) {
+                            event.preventDefault();
+                            return;
+                        }
+
+                        form.querySelector('input[name="reason"]').value = reason.trim();
                     });
                 });
             </script>

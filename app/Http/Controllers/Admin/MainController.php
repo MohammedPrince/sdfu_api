@@ -380,8 +380,8 @@ class MainController extends Controller
         $direction = $request->input('order.0.dir') === 'desc' ? 'desc' : 'asc';
 
         // Column index sent by DataTables -> sortable field (same order as the table headers)
-        $columns = ['student', 'faculty', 'major', 'batch', 'semester', 'status', 'devices', 'last_activity', 'actions'];
-        $orderBy = $columns[(int) $request->input('order.0.column', 0)] ?? 'student';
+        $columns = ['select', 'student', 'faculty', 'major', 'batch', 'semester', 'status', 'devices', 'last_activity', 'actions'];
+        $orderBy = $columns[(int) $request->input('order.0.column', 1)] ?? 'student';
 
         $result = $this->adminService->getStudentsTable($filters, $search, $start, $length, $orderBy, $direction);
 
@@ -392,6 +392,10 @@ class MainController extends Controller
                 : null;
 
             return [
+                'select' => '<input type="checkbox" class="notification-select student-select" value="' . (int) $student->id . '"'
+                    . ' data-suspended="' . ($student->suspended_at ? '1' : '0') . '"'
+                    . ' aria-label="Select ' . e($student->name) . '">',
+
                 'student' => '<div class="student-table-info"><div>'
                     . '<strong>' . e($student->name) . '</strong>'
                     . '<span>' . e($student->stud_index) . '</span>'
@@ -406,9 +410,14 @@ class MainController extends Controller
 
                 'semester' => e($student->semester),
 
-                'status' => $student->account_active
-                    ? '<span class="status-badge active">Active</span>'
-                    : '<span class="status-badge inactive">Disabled</span>',
+                'status' => match (true) {
+                    !$student->account_active => '<span class="status-badge inactive">Disabled</span>',
+                    $student->suspended_at !== null => '<span class="status-badge suspended" title="'
+                        . e('Suspended ' . $student->suspended_at->format('d M Y h:i A')
+                            . ($student->suspension_reason ? ' - ' . $student->suspension_reason : ''))
+                        . '">Suspended</span>',
+                    default => '<span class="status-badge active">Active</span>',
+                },
 
                 'devices' => '<span class="student-device-count">' . (int) $student->devices_count . '</span>',
 
@@ -548,6 +557,71 @@ class MainController extends Controller
         return redirect()
             ->back()
             ->with('success', $result['message']);
+    }
+
+    /**
+     * Suspend / unsuspend one student from the row actions.
+     */
+    public function suspendStudent(Request $request, string $studentId)
+    {
+        $id = base64_decode($studentId, true);
+
+        if ($id === false || !ctype_digit($id)) {
+            return redirect()->back()->with('error', 'Invalid student account.');
+        }
+
+        $validated = $request->validate([
+            'action' => ['required', 'in:suspend,unsuspend'],
+            'reason' => ['nullable', 'string', 'max:255'],
+        ]);
+
+        $result = $this->adminService->setStudentsSuspended(
+            [(int) $id],
+            $validated['action'] === 'suspend',
+            $validated['reason'] ?? null
+        );
+
+        $this->logSuspension($request, $validated['action'], $result);
+
+        return redirect()->back()->with('success', $result['message']);
+    }
+
+    /**
+     * Suspend / unsuspend the students ticked in the table.
+     */
+    public function suspendStudents(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'ids' => ['required', 'array', 'min:1', 'max:100'],
+            'ids.*' => ['integer', 'min:1'],
+            'action' => ['required', 'in:suspend,unsuspend'],
+            'reason' => ['nullable', 'string', 'max:255'],
+        ]);
+
+        $result = $this->adminService->setStudentsSuspended(
+            $validated['ids'],
+            $validated['action'] === 'suspend',
+            $validated['reason'] ?? null
+        );
+
+        $this->logSuspension($request, $validated['action'], $result);
+
+        return response()->json([
+            'success' => true,
+            'count' => $result['count'],
+            'message' => $result['message'],
+        ]);
+    }
+
+    private function logSuspension(Request $request, string $action, array $result): void
+    {
+        if (($result['count'] ?? 0) > 0) {
+            \Illuminate\Support\Facades\Log::info('Students ' . $action . 'ed', [
+                'admin_id' => $request->user()?->id,
+                'student_ids' => $result['ids'],
+                'reason' => $request->input('reason'),
+            ]);
+        }
     }
 
     public function forceLogout($studentId)

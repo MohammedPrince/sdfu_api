@@ -121,6 +121,17 @@ class StudentRepository
                 ];
             }
 
+            // Suspended by an admin: checked after the password so the message
+            // does not reveal anything to someone without the password.
+            if ($user->suspended_at !== null) {
+
+                return [
+                    'success' => false,
+                    'code' => 403,
+                    'message' => \App\Http\Middleware\EnsureStudentNotSuspended::MESSAGE,
+                ];
+            }
+
             // Local authentication successful.
             Auth::login($user);
             RateLimiter::clear($rateLimitKey);
