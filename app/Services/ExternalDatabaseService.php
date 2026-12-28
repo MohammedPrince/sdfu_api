@@ -17,21 +17,46 @@ class ExternalDatabaseService
     |--------------------------------------------------------------------------
     */
 
+    /**
+     * Moodle account for a student index. Older SIS IDs contain a dash
+     * (2010-07009) and the Moodle username may or may not keep it, while the
+     * student may type it either way. Tried in order:
+     *   1. the username as typed, or without its dash (exact match wins)
+     *   2. typed without a dash: a username that only differs by its dash
+     */
     public function getMoodleStudent(string $studIndex): ?object
     {
-        return DB::connection('mysql_moodle')
+        $exact = mb_strtolower(trim($studIndex));
+        $withoutDash = str_replace('-', '', $exact);
+
+        $accounts = fn() => DB::connection('mysql_moodle')
             ->table('user')
             ->select([
                 'id',
                 'username',
+                'idnumber',
                 'password',
                 'firstname',
                 'lastname',
                 'email',
+                'suspended',
             ])
-            ->where('username', $studIndex)
-            ->where('deleted', 0)
+            ->where('deleted', 0);
+
+        $account = $accounts()
+            ->whereIn('username', array_values(array_unique([$exact, $withoutDash])))
+            ->orderByRaw('username = ? DESC', [$exact])
             ->first();
+
+        // e.g. typed 201007009, Moodle username 2010-07009 (dashed usernames are few: a short scan)
+        if (!$account && $exact !== '' && !str_contains($exact, '-')) {
+            $account = $accounts()
+                ->where('username', 'like', '%-%')
+                ->whereRaw("REPLACE(username, '-', '') = ?", [$exact])
+                ->first();
+        }
+
+        return $account;
     }
 
     /*

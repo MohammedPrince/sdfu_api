@@ -63,6 +63,25 @@ class StudentRepository
 
         $user = User::where('stud_index', $studIndex)->where('role_id', Helper::STUDENT_ROLE)->first();
 
+        /*
+        | Not found under the typed index: the Moodle account tells us the real
+        | SIS ID (its idnumber). Old SIS IDs contain a dash (2010-07009) while the
+        | student may type it without (201007009), and their local account is
+        | stored under the SIS ID.
+        */
+        $student = null;
+        $sisId = $studIndex;
+
+        if (!$user) {
+            $student = $this->externalDatabase->getMoodleStudent($studIndex);
+
+            if ($student && trim((string) $student->idnumber) !== '' && trim($student->idnumber) !== $studIndex) {
+                $sisId = trim($student->idnumber);
+
+                $user = User::where('stud_index', $sisId)->where('role_id', Helper::STUDENT_ROLE)->first();
+            }
+        }
+
         if ($user) {
 
             /*
@@ -113,8 +132,6 @@ class StudentRepository
         |--------------------------------------------------------------------------
         */ else {
 
-            $student = $this->externalDatabase->getMoodleStudent($studIndex);
-
             if (!$student) {
 
                 RateLimiter::hit($rateLimitKey, 300);
@@ -132,7 +149,18 @@ class StudentRepository
             |--------------------------------------------------------------------------
             */
 
-            if (!password_verify($studPassword, $student->password)) {
+            $passwordOk = password_verify($studPassword, $student->password);
+
+            // Checked after the password so a guess can't reveal suspended accounts
+            if ($passwordOk && (int) ($student->suspended ?? 0) === 1) {
+                return [
+                    'success' => false,
+                    'code' => 403,
+                    'message' => 'Your account is suspended. Please contact the university.',
+                ];
+            }
+
+            if (!$passwordOk) {
 
                 RateLimiter::hit($rateLimitKey, 300);
 
@@ -155,7 +183,12 @@ class StudentRepository
             |--------------------------------------------------------------------------
             */
 
-            $studentDetails = $this->externalDatabase->getStudentDetails($studIndex);
+            // The SIS ID from Moodle's idnumber first, then the index as typed
+            $studentDetails = $this->externalDatabase->getStudentDetails($sisId);
+
+            if (!$studentDetails && $sisId !== $studIndex) {
+                $studentDetails = $this->externalDatabase->getStudentDetails($studIndex);
+            }
 
             if (!$studentDetails) {
 
@@ -204,7 +237,8 @@ class StudentRepository
             */
 
             $user = User::create([
-                'stud_index' => $studIndex,
+                // Stored as the SIS spells it, so results / fees / timetable lookups match
+                'stud_index' => $studentDetails->stud_id,
                 'name' => $stud_full_name,
 
                 'email' => !empty($student->email)

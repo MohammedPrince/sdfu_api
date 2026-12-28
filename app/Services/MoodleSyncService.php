@@ -229,7 +229,10 @@ class MoodleSyncService
 
     private function existsInMoodle(object $student, array $existing): bool
     {
-        return isset($existing[mb_strtolower(trim($student->stud_id))]);
+        $id = mb_strtolower(trim($student->stud_id));
+
+        // Old SIS IDs have a dash (2010-07009); their Moodle username may not (201007009)
+        return isset($existing[$id]) || isset($existing[str_replace('-', '', $id)]);
     }
 
     /**
