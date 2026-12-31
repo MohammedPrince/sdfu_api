@@ -298,7 +298,7 @@
             <div class="store-grid">
 
                 {{-- iOS --}}
-                <a href="#" class="store-card">
+                <a href="https://apps.apple.com/us/app/student-desk/id6817867537" class="store-card" target="_blank">
 
                     <div class="store-icon">
 
@@ -327,7 +327,7 @@
 
 
                 {{-- Android --}}
-                <a href="#" class="store-card">
+                <a href="https://play.google.com/store/apps/details?id=sd.edu.fu.studentdesk" class="store-card" target="_blank">
 
                     <div class="store-icon">
 
