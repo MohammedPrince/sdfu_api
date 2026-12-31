@@ -153,9 +153,13 @@ class AdminRepository
     public function getSavedSettings()
     {
 
-        $savedSettings = SystemSetting::orderBy('faculty_code')
+        // Broadest rules first (empty column = all), then by faculty / major / batch / semester
+        $savedSettings = SystemSetting::query()
+            ->orderByRaw('(faculty_code IS NOT NULL) + (major_code IS NOT NULL) + (batch IS NOT NULL) + (semester IS NOT NULL)')
+            ->orderBy('faculty_code')
             ->orderBy('major_code')
             ->orderBy('batch')
+            ->orderBy('semester')
             ->orderBy('id')
             ->get();
 
@@ -174,11 +178,17 @@ class AdminRepository
 
             return [
                 'id' => $setting->id,
+                'is_global' => $setting->isGlobal(),
+
                 'faculty_code' => $setting->faculty_code,
-                'faculty_desc_e' => $faculty->faculty_desc_e ?? $setting->faculty_code,
+                'faculty_desc_e' => filled($setting->faculty_code)
+                    ? ($faculty->faculty_desc_e ?? $setting->faculty_code)
+                    : null,
 
                 'major_code' => $setting->major_code,
-                'major_desc_e' => $major->major_desc_e ?? $setting->major_code,
+                'major_desc_e' => filled($setting->major_code)
+                    ? ($major->major_desc_e ?? $setting->major_code)
+                    : null,
 
                 'batch' => $setting->batch,
                 'semester' => $setting->semester,
@@ -902,18 +912,12 @@ class AdminRepository
         $activeStudents = 0;
         $disabledStudents = 0;
 
-        $settingsMap = $settings->keyBy(function ($setting) {
+        // Same rule the app uses: most specific matching setting ("all" rules
+        // included); a student with no matching rule is active
+        $allSettings = SystemSetting::query()->get();
+        $resolved = [];
 
-            return implode('|', [
-                $setting->faculty_code,
-                $setting->major_code,
-                $setting->batch,
-                $setting->semester,
-            ]);
-        });
-
-
-        foreach ((clone $studentQuery)->get() as $student) {
+        foreach ((clone $studentQuery)->get(SystemSetting::SCOPE) as $student) {
 
             $key = implode('|', [
                 $student->faculty_code,
@@ -922,9 +926,9 @@ class AdminRepository
                 $student->semester,
             ]);
 
-            $setting = $settingsMap->get($key);
+            $resolved[$key] ??= (bool) (SystemSetting::resolve($allSettings, $student)?->api_active ?? true);
 
-            if ($setting && (bool) $setting->api_active) {
+            if ($resolved[$key]) {
                 $activeStudents++;
             } else {
                 $disabledStudents++;

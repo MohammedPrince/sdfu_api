@@ -3023,6 +3023,21 @@ body.admin-page {
     }
 }
 
+/* Manage application: saved settings scope ("All" = every faculty/major/...) */
+.admin-page .setting-scope-all {
+    color: var(--m-muted);
+    font-style: italic;
+}
+
+.admin-page .setting-actions {
+    white-space: nowrap;
+}
+
+.admin-page .setting-actions .setting-delete-form {
+    display: inline-block;
+    margin: 0 0 0 6px;
+}
+
 @media print {
 
     .admin-bottom-nav,

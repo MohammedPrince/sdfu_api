@@ -301,7 +301,7 @@
                                         </td>
 
 
-                                        <td class="actions-cell">
+                                        <td class="actions-cell setting-actions">
 
                                             <a href="{{ route('admin.manage', ['edit_version' => $version->id]) }}"
                                                 class="btn-secondary btn-sm">Edit</a>
@@ -353,14 +353,15 @@
                         <h3>Manage Application Settings</h3>
 
                         <p>
-                            Select Faculty, Major, Batch and Semester to control which
-                            application features are available to students.
+                            Leave everything on "All" to turn features on or off for the whole university,
+                            or pick a faculty, major, batch or semester to set them for one group.
+                            The most specific saved setting wins for each student.
                         </p>
                     </div>
                 </div>
 
 
-                <form method="POST" action="{{ route('admin.manage.update') }}">
+                <form method="POST" action="{{ route('admin.manage.update') }}" data-app-settings-form>
 
                     @csrf
 
@@ -381,9 +382,9 @@
                                     Faculty
                                 </label>
 
-                                <select name="faculty_code" id="faculty_code" class="form-control" required>
+                                <select name="faculty_code" id="faculty_code" class="form-control">
                                     <option value="">
-                                        Select Faculty
+                                        All faculties
                                     </option>
 
                                     @foreach ($faculties as $faculty)
@@ -405,12 +406,18 @@
                                     Major
                                 </label>
 
-                                <select name="major_code" id="major_code" class="form-control" required>
+                                @php
+                                    $selectedFaculty = old('faculty_code', $editSetting->faculty_code ?? '');
+                                @endphp
+
+                                {{-- A major needs its faculty: disabled until a faculty is picked --}}
+                                <select name="major_code" id="major_code" class="form-control"
+                                    {{ filled($selectedFaculty) ? '' : 'disabled' }}>
                                     <option value="">
-                                        Select Major
+                                        All majors
                                     </option>
 
-                                    @foreach ($majors as $major)
+                                    @foreach (filled($selectedFaculty) ? $majors->where('faculty_code', $selectedFaculty) : [] as $major)
                                         <option value="{{ $major->major_code }}"
                                             {{ old('major_code', $editSetting->major_code ?? '') == $major->major_code ? 'selected' : '' }}>
                                             {{ $major->major_desc_e }}
@@ -429,9 +436,9 @@
                                     Batch
                                 </label>
 
-                                <select name="batch" id="batch" class="form-control" required>
+                                <select name="batch" id="batch" class="form-control">
                                     <option value="">
-                                        Select Batch
+                                        All batches
                                     </option>
 
                                     @foreach ($batches as $batch)
@@ -453,9 +460,9 @@
                                     Semester
                                 </label>
 
-                                <select name="semester" id="semester" class="form-control" required>
+                                <select name="semester" id="semester" class="form-control">
                                     <option value="">
-                                        Select Semester
+                                        All semesters
                                     </option>
 
                                     @for ($semester = 1; $semester <= 10; $semester++)
@@ -586,9 +593,46 @@
                     </div>
 
 
+                    {{-- Narrower rules win for their students; this makes "for all" reach them too --}}
+                    <div class="settings-section">
+
+                        <h4>Scope</h4>
+
+                        <div class="status-list">
+
+                            <div class="status-item">
+
+                                <div class="status-info">
+                                    <strong>Apply to the specific settings inside this group</strong>
+
+                                    <span>
+                                        Also give any saved setting for a narrower group (for example one batch
+                                        inside this faculty) the same values. Turn off to keep those exceptions.
+                                    </span>
+                                </div>
+
+                                <label class="switch">
+                                    <input type="hidden" name="apply_to_narrower" value="0">
+                                    <input type="checkbox" name="apply_to_narrower" value="1"
+                                        aria-label="Apply to the specific settings inside this group"
+                                        {{ old('apply_to_narrower', 1) ? 'checked' : '' }}>
+                                    <span class="slider"></span>
+                                </label>
+
+                            </div>
+
+                        </div>
+
+                    </div>
+
+
                     <div class="form-actions">
 
-                        <button type="submit" class="btn-primary">
+                        @if ($editSetting)
+                            <a href="{{ route('admin.manage') }}" class="btn-secondary">Cancel</a>
+                        @endif
+
+                        <button type="submit" class="btn-primary" data-app-settings-submit>
                             Save Settings
                         </button>
 
@@ -657,19 +701,23 @@
                                     <tr>
 
                                         <td>
-                                            {{ $setting['faculty_desc_e'] }}
+                                            @if ($setting['is_global'])
+                                                <span class="status-badge suspended">Whole university</span>
+                                            @else
+                                                {!! $setting['faculty_desc_e'] !== null ? e($setting['faculty_desc_e']) : '<span class="setting-scope-all">All</span>' !!}
+                                            @endif
                                         </td>
 
                                         <td>
-                                            {{ $setting['major_desc_e'] }}
+                                            {!! $setting['major_desc_e'] !== null ? e($setting['major_desc_e']) : '<span class="setting-scope-all">All</span>' !!}
                                         </td>
 
                                         <td>
-                                            {{ $setting['batch'] }}
+                                            {!! filled($setting['batch']) ? e($setting['batch']) : '<span class="setting-scope-all">All</span>' !!}
                                         </td>
 
                                         <td>
-                                            {{ $setting['semester'] }}
+                                            {!! filled($setting['semester']) ? e($setting['semester']) : '<span class="setting-scope-all">All</span>' !!}
                                         </td>
 
 
@@ -738,10 +786,18 @@
 
 
                                         {{-- Edit --}}
-                                        <td class="actions-cell">
+                                        <td class="actions-cell setting-actions">
 
                                             <a href="{{ route('admin.manage', ['edit' => $setting['id']]) }}"
                                                 class="btn-primary btn-sm">Edit</a>
+
+                                            <form method="POST" class="setting-delete-form"
+                                                action="{{ route('admin.manage.settings.delete', $setting['id']) }}"
+                                                onsubmit="return confirm('Remove this setting? These students will follow the broader settings (or be fully active if none applies).');">
+                                                @csrf
+                                                @method('DELETE')
+                                                <button type="submit" class="btn-danger btn-sm">Delete</button>
+                                            </form>
 
                                         </td>
 
@@ -767,5 +823,54 @@
         </script>
 
         <script src="{{ asset('js/admin/script.js') }}"></script>
+
+        {{-- App settings: "All majors" label + confirm before a whole-university change --}}
+        <script>
+            document.addEventListener('DOMContentLoaded', function () {
+
+                const form = document.querySelector('[data-app-settings-form]');
+                const major = document.getElementById('major_code');
+
+                if (!form) {
+                    return;
+                }
+
+                // script.js resets the list to "Select Major"; here empty means all majors
+                if (major) {
+                    new MutationObserver(function () {
+                        const first = major.options[0];
+
+                        if (first && first.value === '' && first.textContent.trim() === 'Select Major') {
+                            first.textContent = 'All majors';
+                        }
+                    }).observe(major, { childList: true });
+                }
+
+                form.addEventListener('submit', function (event) {
+                    const scoped = ['faculty_code', 'major_code', 'batch', 'semester'].some(function (name) {
+                        const field = form.elements[name];
+                        return field && !field.disabled && field.value !== '';
+                    });
+
+                    if (scoped) {
+                        return;
+                    }
+
+                    const off = ['api_active', 'fee_active', 'result_active', 'timetable_active']
+                        .filter(function (name) {
+                            const box = form.querySelector('input[type="checkbox"][name="' + name + '"]');
+                            return box && !box.checked;
+                        });
+
+                    const message = off.includes('api_active')
+                        ? 'No faculty, major, batch or semester selected.\n\nThis turns the APPLICATION OFF for ALL students in the university. Continue?'
+                        : 'No faculty, major, batch or semester selected.\n\nThis saves these settings for ALL students in the university. Continue?';
+
+                    if (!window.confirm(message)) {
+                        event.preventDefault();
+                    }
+                });
+            });
+        </script>
     @endpush
 @endsection

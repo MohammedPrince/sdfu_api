@@ -250,76 +250,144 @@ class MainController extends Controller
         $validated = $request->validate([
             'id' => ['nullable', 'integer', 'exists:system_settings,id'],
 
-            'faculty_code' => ['required', 'string', 'max:50'],
-            'major_code' => ['required', 'string', 'max:50'],
-            'batch' => ['required', 'string', 'max:50'],
-            'semester' => ['required', 'integer', 'min:1', 'max:12'],
+            // Each one is optional: empty = all faculties / majors / batches / semesters
+            'faculty_code' => ['nullable', 'string', 'max:50'],
+            'major_code' => ['nullable', 'string', 'max:50'],
+            'batch' => ['nullable', 'string', 'max:50'],
+            'semester' => ['nullable', 'integer', 'min:1', 'max:12'],
 
             'api_active' => ['required', 'boolean'],
             'fee_active' => ['required', 'boolean'],
             'result_active' => ['required', 'boolean'],
             'timetable_active' => ['required', 'boolean'],
+
+            // Also give the narrower saved settings inside this group the same values
+            'apply_to_narrower' => ['nullable', 'boolean'],
         ]);
 
-        $data = [
-            'faculty_code' => $validated['faculty_code'],
-            'major_code' => $validated['major_code'],
-            'batch' => $validated['batch'],
-            'semester' => $validated['semester'],
+        // Majors are listed per faculty, so a major needs its faculty
+        if (filled($validated['major_code'] ?? null) && blank($validated['faculty_code'] ?? null)) {
+            return redirect()->back()->withInput()
+                ->withErrors(['major_code' => 'Select the faculty of this major, or leave the major empty.']);
+        }
 
-            'api_active' => $request->boolean('api_active'),
-            'fee_active' => $request->boolean('fee_active'),
-            'result_active' => $request->boolean('result_active'),
-            'timetable_active' => $request->boolean('timetable_active'),
-        ];
+        $scope = [];
 
-        /*
-        |--------------------------------------------------------------------------
-        | Edit existing setting
-        |--------------------------------------------------------------------------
-        */
+        foreach (SystemSetting::SCOPE as $column) {
+            $scope[$column] = filled($validated[$column] ?? null) ? $validated[$column] : null;
+        }
 
-        if (!empty($validated['id'])) {
+        $features = [];
 
-            $setting = SystemSetting::findOrFail($validated['id']);
-
-            $setting->update($data);
-
-            return redirect()
-                ->route('admin.manage')
-                ->with(
-                    'success',
-                    'Application settings updated successfully.'
-                );
+        foreach (SystemSetting::FEATURES as $feature) {
+            $features[$feature] = $request->boolean($feature);
         }
 
         /*
         |--------------------------------------------------------------------------
-        | Create or update academic setting
+        | Save the rule (edit by id, or create/update by its scope)
         |--------------------------------------------------------------------------
         */
 
-        SystemSetting::updateOrCreate(
-            [
-                'faculty_code' => $validated['faculty_code'],
-                'major_code' => $validated['major_code'],
-                'batch' => $validated['batch'],
-                'semester' => $validated['semester'],
-            ],
-            [
-                'api_active' => $data['api_active'],
-                'fee_active' => $data['fee_active'],
-                'result_active' => $data['result_active'],
-                'timetable_active' => $data['timetable_active'],
-            ]
-        );
+        $setting = !empty($validated['id']) ? SystemSetting::findOrFail($validated['id']) : null;
+
+        // Editing a rule into the scope of another saved rule: update that one instead
+        $sameScope = SystemSetting::query();
+
+        foreach ($scope as $column => $value) {
+            $value === null ? $sameScope->whereNull($column) : $sameScope->where($column, $value);
+        }
+
+        $existing = $sameScope->when($setting, fn($q) => $q->whereKeyNot($setting->id))->first();
+
+        if ($setting && $existing) {
+            $setting->delete();
+            $setting = $existing;
+        }
+
+        $setting ??= $existing ?? new SystemSetting();
+        $setting->fill($scope + $features + ['user_id' => auth()->id()])->save();
+
+        /*
+        |--------------------------------------------------------------------------
+        | Apply to the narrower rules inside this group
+        |--------------------------------------------------------------------------
+        | A narrower saved rule wins for its students. So "Disable for all" only
+        | reaches everyone if those rules get the same values too.
+        |--------------------------------------------------------------------------
+        */
+
+        $narrowerUpdated = 0;
+
+        if ($request->boolean('apply_to_narrower')) {
+            $narrower = SystemSetting::query()->whereKeyNot($setting->id);
+
+            foreach ($scope as $column => $value) {
+                if ($value !== null) {
+                    $narrower->where($column, $value);
+                }
+            }
+
+            $narrowerUpdated = $narrower->update($features + ['updated_at' => now()]);
+        }
+
+        $label = $this->settingScopeLabel($setting);
+        $message = "Application settings saved for {$label}.";
+
+        if ($narrowerUpdated > 0) {
+            $message .= " Also applied to {$narrowerUpdated} more specific "
+                . ($narrowerUpdated === 1 ? 'setting' : 'settings') . ' inside this group.';
+        }
 
         return redirect()
             ->route('admin.manage')
-            ->with(
-                'success',
-                'Application settings saved successfully.'
-            );
+            ->with('success', $message);
+    }
+
+    /**
+     * Remove a saved rule: its students fall back to the next broader rule
+     * (or to fully active when none applies).
+     */
+    public function deleteApplicationSetting(SystemSetting $setting)
+    {
+        $label = $this->settingScopeLabel($setting);
+
+        $setting->delete();
+
+        return redirect()
+            ->route('admin.manage')
+            ->with('success', "Removed the setting for {$label}. Those students now follow the broader settings.");
+    }
+
+    private function settingScopeLabel(SystemSetting $setting): string
+    {
+        if ($setting->isGlobal()) {
+            return 'all students';
+        }
+
+        $parts = [];
+
+        if (filled($setting->faculty_code)) {
+            $faculty = $this->adminService->getFaculties()->firstWhere('faculty_code', $setting->faculty_code);
+            $parts[] = $faculty->faculty_desc_e ?? 'faculty ' . $setting->faculty_code;
+        }
+
+        if (filled($setting->major_code)) {
+            $major = $this->adminService->getMajors()
+                ->where('faculty_code', $setting->faculty_code)
+                ->firstWhere('major_code', $setting->major_code);
+            $parts[] = $major->major_desc_e ?? 'major ' . $setting->major_code;
+        }
+
+        if (filled($setting->batch)) {
+            $parts[] = 'batch ' . $setting->batch;
+        }
+
+        if (filled($setting->semester)) {
+            $parts[] = 'semester ' . $setting->semester;
+        }
+
+        return trim(implode(', ', $parts));
     }
 
     public function getMajors(string $faculty_code)

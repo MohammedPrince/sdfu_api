@@ -125,16 +125,8 @@ class Helper
 
     public static function getStudentAccountStatus(User $student): bool
     {
-        $setting = SystemSetting::where('faculty_code', $student->faculty_code)
-            ->where('major_code', $student->major_code)
-            ->where('batch', $student->batch)
-            ->where('semester', $student->semester)
-            ->first();
-
-        // No setting = Active by default
-        return $setting
-            ? (bool) $setting->api_active
-            : true;
+        // Most specific matching rule ("all" rules included); none = active
+        return (bool) SystemSetting::forStudent($student)->api_active;
     }
 
     public static function studentToken(User $student): string
@@ -1181,31 +1173,17 @@ class Helper
 
         $user = Auth::user();
 
-        $settings = SystemSetting::where('faculty_code', $user->faculty_code)
-            ->where('major_code', $user->major_code)
-            ->where('batch', $user->batch)
-            ->where('semester', $user->semester)
-            ->first();
-
         /*
         |--------------------------------------------------------------------------
-        | No settings found
+        | Settings that apply to this student
         |--------------------------------------------------------------------------
-        | Application is active by default.
-        |
-        | Create an in-memory model only.
-        | Nothing is saved to the database.
+        | The most specific saved rule wins: exact Faculty+Major+Batch+Semester,
+        | then broader ones (empty column = all), then a whole-university rule.
+        | No rule at all = everything active (in-memory, nothing saved).
         |--------------------------------------------------------------------------
         */
 
-        if (!$settings) {
-            $settings = new SystemSetting([
-                'api_active' => true,
-                'fee_active' => true,
-                'result_active' => true,
-                'timetable_active' => true,
-            ]);
-        }
+        $settings = SystemSetting::forStudent($user);
 
         /*
         |--------------------------------------------------------------------------
@@ -1242,27 +1220,8 @@ class Helper
 
         $user = Auth::user();
 
-        $settings = SystemSetting::where('faculty_code', $user->faculty_code)
-            ->where('major_code', $user->major_code)
-            ->where('batch', $user->batch)
-            ->where('semester', $user->semester)
-            ->first();
-
-        // No settings found = application is active by default
-        if (!$settings) {
-            return [
-                'success' => true,
-                'code' => 200,
-                'message' => 'Application is active',
-                'settings' => [
-                    'api_active' => true,
-                    'fee_active' => true,
-                    'result_active' => true,
-                    'timetable_active' => true,
-                ],
-            ];
-        }
-
+        // Most specific matching rule ("all" rules included); none = all active
+        $settings = SystemSetting::forStudent($user);
 
         if (!(bool) $settings->api_active) {
             return [

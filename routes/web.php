@@ -147,6 +147,10 @@ Route::prefix('admin')->name('admin.')->group(function () {
             Route::post('/manage', [MainController::class, 'updateApplication'])
                 ->name('manage.update');
 
+            Route::delete('/manage/settings/{setting}', [MainController::class, 'deleteApplicationSetting'])
+                ->whereNumber('setting')
+                ->name('manage.settings.delete');
+
         });
 
 
