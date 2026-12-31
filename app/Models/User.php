@@ -53,6 +53,8 @@ class User extends Authenticatable
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
             'suspended_at' => 'datetime',
+            'welcome_sent_at' => 'datetime',
+            'welcome_pushed_at' => 'datetime',
         ];
     }
 

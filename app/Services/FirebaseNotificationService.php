@@ -170,6 +170,22 @@ class FirebaseNotificationService
 
 
     /**
+     * Push only (no inbox entry) to the given devices.
+     *
+     * @return array{success:int, failed:int}
+     */
+    public function pushToDevices(
+        Collection $devices,
+        string $title,
+        string $body,
+        string $type,
+        array $data = []
+    ): array {
+        return $this->sendToDevices($devices, $title, $body, $type, $data);
+    }
+
+
+    /**
      * Send Firebase notification to devices.
      */
     private function sendToDevices(

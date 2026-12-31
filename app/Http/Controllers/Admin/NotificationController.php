@@ -7,6 +7,7 @@ use App\Models\CampaignTemplate;
 use App\Models\Notification;
 use App\Models\ScheduledCampaign;
 use App\Models\User;
+use App\Models\WelcomeNotification;
 use App\Services\AdminService;
 use App\Services\FirebaseNotificationService;
 use Illuminate\Http\JsonResponse;
@@ -32,6 +33,10 @@ class NotificationController extends Controller
         // Rows are loaded by the DataTable from data(); only the count is needed here
         $notificationsTotal = Notification::count();
 
+        $welcome = WelcomeNotification::current();
+        // Welcome messages delivered so far (marked with data {"welcome":true})
+        $welcomedSince = Notification::query()->where('data', 'like', '%"welcome":true%')->count();
+
         $campaigns = ScheduledCampaign::query()->latest()->get();
         $templateGroups = CampaignTemplate::query()
             ->orderBy('template_group')
@@ -44,8 +49,39 @@ class NotificationController extends Controller
             'batches',
             'notificationsTotal',
             'campaigns',
-            'templateGroups'
+            'templateGroups',
+            'welcome',
+            'welcomedSince'
         ));
+    }
+
+    /**
+     * Save the first-login welcome message template.
+     */
+    public function updateWelcome(Request $request)
+    {
+        $validated = $request->validate([
+            'welcome_title' => ['required', 'string', 'max:255'],
+            'welcome_body' => ['required', 'string', 'max:2000'],
+            'welcome_type' => ['required', 'in:' . implode(',', array_keys(WelcomeNotification::TYPES))],
+            'welcome_active' => ['nullable', 'boolean'],
+        ]);
+
+        $template = WelcomeNotification::current();
+
+        $template->fill([
+            'title' => $validated['welcome_title'],
+            'body' => $validated['welcome_body'],
+            'type' => $validated['welcome_type'],
+            'is_active' => $request->boolean('welcome_active'),
+            'updated_by' => $request->user()?->id,
+        ])->save();
+
+        return redirect()
+            ->route('admin.notifications')
+            ->with('success', $template->is_active
+                ? 'Welcome message saved. New students will receive it on their first login.'
+                : 'Welcome message saved. It is turned off, so new students will not receive it.');
     }
 
     /**

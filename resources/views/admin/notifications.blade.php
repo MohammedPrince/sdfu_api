@@ -54,6 +54,7 @@
                 old('audience') !== null || old('frequency') !== null => 'campaigns',
                 old('sequence') !== null => 'templates',
                 old('student_index') !== null => 'students',
+                old('welcome_title') !== null => 'welcome',
                 old('faculty_code') !== null => 'group',
                 default => '',
             };
@@ -74,6 +75,9 @@
             <button type="button" class="admin-tab" role="tab" id="tab-templates" aria-controls="panel-templates"
                 data-tab="templates" aria-selected="false" tabindex="-1">Templates</button>
 
+            <button type="button" class="admin-tab" role="tab" id="tab-welcome" aria-controls="panel-welcome"
+                data-tab="welcome" aria-selected="false" tabindex="-1">Welcome message</button>
+
         </div>
 
 
@@ -81,7 +85,7 @@
              NOTIFICATION CARDS + PHONE PREVIEW
              ========================================================= --}}
 
-        <div class="notification-grid has-preview" data-tab-group="group students">
+        <div class="notification-grid has-preview" data-tab-group="group students welcome">
 
 
             {{-- =====================================================
@@ -465,6 +469,118 @@
 
                         </button>
 
+                    </div>
+
+                </form>
+
+            </div>
+
+
+            {{-- =====================================================
+                 WELCOME MESSAGE (first login only)
+                 ===================================================== --}}
+
+            <div class="admin-card admin-tab-panel" role="tabpanel" id="panel-welcome"
+                aria-labelledby="tab-welcome" data-tab-panel="welcome" data-preview-title="#welcome_title"
+                data-preview-body="#welcome_body" hidden>
+
+                <div class="admin-card-header">
+
+                    <div>
+                        <h3>Welcome Message</h3>
+                        <p>
+                            Sent once to every new student on their first login: it goes into their
+                            inbox and is pushed to their phone as soon as the app registers it.
+                        </p>
+                    </div>
+
+                    <span class="status-badge {{ $welcome->is_active ? 'active' : 'inactive' }}">
+                        {{ $welcome->is_active ? 'On' : 'Off' }}
+                    </span>
+
+                </div>
+
+
+                <form method="POST" action="{{ route('admin.notifications.welcome.update') }}">
+
+                    @csrf
+                    @method('PUT')
+
+                    <div class="settings-section">
+
+                        <h4>Message</h4>
+
+                        <div class="form-grid">
+
+                            <div class="form-group">
+                                <label for="welcome_type">Notification Type</label>
+
+                                <select name="welcome_type" id="welcome_type" class="form-control" required>
+                                    @foreach (\App\Models\WelcomeNotification::TYPES as $value => $label)
+                                        <option value="{{ $value }}"
+                                            {{ old('welcome_type', $welcome->type) === $value ? 'selected' : '' }}>
+                                            {{ $label }}
+                                        </option>
+                                    @endforeach
+                                </select>
+                            </div>
+
+                            <div class="form-group">
+                                <label for="welcome_title">Title</label>
+
+                                <input type="text" name="welcome_title" id="welcome_title" class="form-control"
+                                    value="{{ old('welcome_title', $welcome->title) }}" maxlength="255" required>
+                            </div>
+
+                            <div class="form-group">
+                                <label for="welcome_body">Body</label>
+
+                                <textarea name="welcome_body" id="welcome_body" class="form-control" rows="7"
+                                    maxlength="2000" required>{{ old('welcome_body', $welcome->body) }}</textarea>
+
+                                <small class="form-text text-muted">
+                                    You can use <code>{first_name}</code> or <code>{name}</code>
+                                    to include the student's name.
+                                </small>
+                            </div>
+
+                        </div>
+
+                    </div>
+
+                    <div class="settings-section">
+
+                        <h4>Delivery</h4>
+
+                        <div class="status-list">
+
+                            <div class="status-item">
+
+                                <div class="status-info">
+                                    <strong>Send to new students</strong>
+                                    <span>
+                                        Once per student, on the first login. Delivered to
+                                        {{ number_format($welcomedSince) }} new
+                                        {{ $welcomedSince === 1 ? 'student' : 'students' }} so far.
+                                    </span>
+                                </div>
+
+                                <label class="switch">
+                                    <input type="hidden" name="welcome_active" value="0">
+                                    <input type="checkbox" name="welcome_active" id="welcome_active" value="1"
+                                        aria-label="Send to new students"
+                                        {{ old('welcome_active', $welcome->is_active) ? 'checked' : '' }}>
+                                    <span class="slider"></span>
+                                </label>
+
+                            </div>
+
+                        </div>
+
+                    </div>
+
+                    <div class="form-actions">
+                        <button type="submit" class="btn-primary">Save Welcome Message</button>
                     </div>
 
                 </form>

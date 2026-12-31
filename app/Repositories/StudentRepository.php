@@ -329,6 +329,9 @@ class StudentRepository
             $expiresAt
         );
 
+        // First login only: welcome message in the inbox (pushed once the app registers its device)
+        app(\App\Services\WelcomeNotificationService::class)->afterLogin($user);
+
         /*
         |--------------------------------------------------------------------------
         | 6. Application status
@@ -1555,7 +1558,7 @@ class StudentRepository
             ];
         }
 
-        UserDevice::updateOrCreate(
+        $device = UserDevice::updateOrCreate(
             [
                 'fcm_token' => $request->input('token'),
             ],
@@ -1568,6 +1571,13 @@ class StudentRepository
                 'is_active' => true,
             ]
         );
+
+        // New student: push the first-login welcome to this phone (after the response is sent)
+        if ($user->welcome_pushed_at === null) {
+            app()->terminating(function () use ($user, $device) {
+                app(\App\Services\WelcomeNotificationService::class)->afterDeviceRegistered($user, $device);
+            });
+        }
 
         return [
             'success' => true,

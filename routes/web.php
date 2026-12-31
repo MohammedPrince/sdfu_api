@@ -167,6 +167,10 @@ Route::prefix('admin')->name('admin.')->group(function () {
             Route::post('/notifications/push-one', [NotificationController::class, 'pushToOne'])
                 ->name('notifications.push.one');
 
+            // First-login welcome message template
+            Route::put('/notifications/welcome', [NotificationController::class, 'updateWelcome'])
+                ->name('notifications.welcome.update');
+
             Route::get('/notifications/data', [NotificationController::class, 'data'])
                 ->name('notifications.data');
 
