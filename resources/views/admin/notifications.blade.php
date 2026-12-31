@@ -100,8 +100,9 @@
                         </h3>
 
                         <p>
-                            Send a notification to all students matching the selected
-                            faculty, major, batch and semester.
+                            Send to every student who has the app installed. Leave the filters
+                            empty to reach the whole university, or pick a faculty, major, batch
+                            or semester to narrow it down.
                         </p>
 
                     </div>
@@ -109,7 +110,7 @@
                 </div>
 
 
-                <form method="POST" action="{{ route('admin.notifications.push') }}">
+                <form method="POST" action="{{ route('admin.notifications.push') }}" data-push-all-form>
 
                     @csrf
 
@@ -137,10 +138,10 @@
                                 </label>
 
 
-                                <select name="faculty_code" id="faculty_code" class="form-control" required>
+                                <select name="faculty_code" id="faculty_code" class="form-control">
 
                                     <option value="">
-                                        Select Faculty
+                                        All faculties
                                     </option>
 
 
@@ -167,10 +168,10 @@
                                 </label>
 
 
-                                <select name="major_code" id="major_code" class="form-control" required disabled>
+                                <select name="major_code" id="major_code" class="form-control" disabled>
 
                                     <option value="">
-                                        Select Major
+                                        All majors
                                     </option>
 
                                 </select>
@@ -187,10 +188,10 @@
                                 </label>
 
 
-                                <select name="batch" id="batch" class="form-control" required>
+                                <select name="batch" id="batch" class="form-control">
 
                                     <option value="">
-                                        Select Batch
+                                        All batches
                                     </option>
 
 
@@ -217,10 +218,10 @@
                                 </label>
 
 
-                                <select name="semester" id="semester" class="form-control" required>
+                                <select name="semester" id="semester" class="form-control">
 
                                     <option value="">
-                                        Select Semester
+                                        All semesters
                                     </option>
 
 
@@ -629,6 +630,58 @@
         </script>
 
         <script src="{{ asset('js/admin/script.js') }}"></script>
+
+        {{-- Group push: "All majors" label after faculty change + confirm a whole-university send --}}
+        <script>
+            document.addEventListener('DOMContentLoaded', function () {
+
+                const form = document.querySelector('[data-push-all-form]');
+                const faculty = document.getElementById('faculty_code');
+                const major = document.getElementById('major_code');
+
+                if (!form) {
+                    return;
+                }
+
+                // script.js resets the list to "Select Major"; here an empty major means all majors
+                if (faculty && major) {
+                    new MutationObserver(function () {
+                        const first = major.options[0];
+
+                        if (first && first.value === '' && first.textContent.trim() === 'Select Major') {
+                            first.textContent = 'All majors';
+                        }
+                    }).observe(major, { childList: true });
+                }
+
+                form.addEventListener('submit', function (event) {
+                    const filtered = ['faculty_code', 'major_code', 'batch', 'semester']
+                        .some(function (name) {
+                            const field = form.elements[name];
+                            return field && !field.disabled && field.value !== '';
+                        });
+
+                    const message = filtered
+                        ? 'Send this notification to every student with the app installed in the selected group?'
+                        : 'No filter selected. Send this notification to ALL students in the university who have the app installed?';
+
+                    if (!window.confirm(message)) {
+                        event.preventDefault();
+                        return;
+                    }
+
+                    const button = form.querySelector('button[type="submit"]');
+
+                    if (button) {
+                        // Stop a double click from sending twice
+                        setTimeout(function () {
+                            button.disabled = true;
+                            button.textContent = 'Sending…';
+                        }, 0);
+                    }
+                });
+            });
+        </script>
 
         {{-- Tabs + live phone preview --}}
         <script>

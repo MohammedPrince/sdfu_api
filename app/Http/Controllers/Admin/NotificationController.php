@@ -212,26 +212,27 @@ class NotificationController extends Controller
     {
         $validated = $request->validate([
 
+            // All four are optional: empty means "all"
             'faculty_code' => [
-                'required',
+                'nullable',
                 'string',
                 'max:50',
             ],
 
             'major_code' => [
-                'required',
+                'nullable',
                 'string',
                 'max:50',
             ],
 
             'batch' => [
-                'required',
+                'nullable',
                 'string',
                 'max:50',
             ],
 
             'semester' => [
-                'required',
+                'nullable',
                 'integer',
                 'min:1',
                 'max:12',
@@ -258,30 +259,34 @@ class NotificationController extends Controller
         ]);
 
 
-        $count = $this->firebaseNotificationService->sendToAcademicGroup(
+        // A whole-university send can take a while (500 tokens per FCM call)
+        @set_time_limit(300);
 
-            facultyCode: $validated['faculty_code'],
-
-            majorCode: $validated['major_code'],
-
-            batch: $validated['batch'],
-
-            semester: (int) $validated['semester'],
-
+        $result = $this->firebaseNotificationService->sendToAcademicGroup(
+            facultyCode: $validated['faculty_code'] ?? null,
+            majorCode: $validated['major_code'] ?? null,
+            batch: $validated['batch'] ?? null,
+            semester: isset($validated['semester']) ? (int) $validated['semester'] : null,
             notification_type: $validated['notification_type'],
-
             title: $validated['title'],
-
             body: $validated['body'],
-
         );
+
+        if ($result['students'] === 0) {
+            return redirect()
+                ->route('admin.notifications')
+                ->withInput()
+                ->withErrors(['faculty_code' => 'No students with the app installed match this selection.']);
+        }
+
+        $message = "Notification sent to {$result['students']} student(s) with the app installed"
+            . " ({$result['success']} device(s) delivered";
+
+        $message .= $result['failed'] > 0 ? ", {$result['failed']} failed)." : ').';
 
         return redirect()
             ->route('admin.notifications')
-            ->with(
-                'success',
-                "Notification sent successfully to {$count} student(s)."
-            );
+            ->with('success', $message);
     }
 
 

@@ -66,89 +66,36 @@ class FirebaseNotificationService
 
 
     /**
-     * Send notification to all students
-     * matching academic group.
+     * Send a notification to every student with an active device token,
+     * optionally narrowed by faculty, major, batch and semester.
+     * Leave all filters empty to reach the whole university.
+     * Disabled and suspended accounts are skipped.
+     *
+     * @return array{students:int, with_device:int, success:int, failed:int}
      */
     public function sendToAcademicGroup(
-        string $facultyCode,
-        string $majorCode,
-        string $batch,
-        int $semester,
+        ?string $facultyCode,
+        ?string $majorCode,
+        ?string $batch,
+        ?int $semester,
         string $notification_type,
         string $title,
         string $body,
-
         array $data = []
-    ): int {
+    ): array {
 
-        $type = $notification_type;
+        $users = User::query()
+            ->where('role_id', 2)
+            ->where('is_active', 1)
+            ->whereNull('suspended_at')
+            ->when(filled($facultyCode), fn($q) => $q->where('faculty_code', $facultyCode))
+            ->when(filled($majorCode), fn($q) => $q->where('major_code', $majorCode))
+            ->when(filled($batch), fn($q) => $q->where('batch', $batch))
+            ->when($semester !== null, fn($q) => $q->where('semester', $semester))
+            ->whereHas('devices', fn($q) => $q->where('is_active', true)->whereNotNull('fcm_token'))
+            ->get(['id']);
 
-        $users = User::where('role_id', 2)
-            ->where('faculty_code', $facultyCode)
-            ->where('major_code', $majorCode)
-            ->where('batch', $batch)
-            ->where('semester', $semester)
-            ->get();
-
-
-        if ($users->isEmpty()) {
-            return 0;
-        }
-
-
-        $userIds = $users->pluck('id')->values();
-
-        $devices = UserDevice::whereIn('user_id', $userIds)
-            ->where('is_active', true)
-            ->whereNotNull('fcm_token')
-            ->get();
-
-
-        if ($devices->isEmpty()) {
-            return 0;
-        }
-
-
-        /*
-        |--------------------------------------------------------------------------
-        | Store notification for every student
-        |--------------------------------------------------------------------------
-        */
-
-        foreach ($users as $user) {
-
-            Notification::create([
-
-                'user_id' => $user->id,
-
-                'title' => $title,
-
-                'body' => $body,
-
-                'type' => $type,
-
-                'data' => $data,
-
-            ]);
-        }
-
-
-        /*
-        |--------------------------------------------------------------------------
-        | Send Firebase notification
-        |--------------------------------------------------------------------------
-        */
-
-        $this->sendToDevices(
-            $devices,
-            $title,
-            $body,
-            $type,
-            $data
-        );
-
-
-        return $users->count();
+        return $this->sendToUsers($users, $notification_type, $title, $body, $data);
     }
 
 
