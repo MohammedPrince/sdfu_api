@@ -19,6 +19,18 @@ class Helper
     public const ADMIN_ROLE = 1;
     public const STUDENT_ROLE = 2;
 
+    /** Majors whose programme is 6 semesters (all others are 10). */
+    public const SIX_SEMESTER_MAJORS = [7, 8, 26, 28, 29, 30];
+
+    /**
+     * Last semester of a major's programme. A student's semester must never go
+     * past it (curr_sem + 1 gave 11 for students who finished semester 10).
+     */
+    public static function maxSemester($majorCode): int
+    {
+        return in_array((int) $majorCode, self::SIX_SEMESTER_MAJORS, true) ? 6 : 10;
+    }
+
     public const STUD_IDS = [
         //Test indexs
         '202503001',

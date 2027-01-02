@@ -228,7 +228,9 @@ class StudentRepository
             $faculty_code = $studentDetails->faculty_code ?? null;
             $major_code = $studentDetails->major_code ?? null;
             $batch = $studentDetails->batch ?? null;
-            $semester = (int) ($studentDetails->curr_sem ?? 0) + 1;
+            // Next semester, but never past the last one (10, or 6 for the special majors).
+            // Same limits as ExternalDatabaseService::getStudentResult().
+            $semester = min((int) ($studentDetails->curr_sem ?? 0) + 1, Helper::maxSemester($major_code));
 
             $phone = $studentDetails->stud_tel_mobile ?? null;
 
