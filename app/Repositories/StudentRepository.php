@@ -160,16 +160,8 @@ class StudentRepository
             |--------------------------------------------------------------------------
             */
 
+            // getMoodleStudent() only returns active (not deleted, not suspended) accounts
             $passwordOk = password_verify($studPassword, $student->password);
-
-            // Checked after the password so a guess can't reveal suspended accounts
-            if ($passwordOk && (int) ($student->suspended ?? 0) === 1) {
-                return [
-                    'success' => false,
-                    'code' => 403,
-                    'message' => 'Your account is suspended. Please contact the university.',
-                ];
-            }
 
             if (!$passwordOk) {
 

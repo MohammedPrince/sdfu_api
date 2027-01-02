@@ -154,6 +154,7 @@ class AdminRepository
     {
 
         // Broadest rules first (empty column = all), then by faculty / major / batch / semester
+        /** @var \Illuminate\Database\Eloquent\Collection<int, SystemSetting> $savedSettings */
         $savedSettings = SystemSetting::query()
             ->orderByRaw('(faculty_code IS NOT NULL) + (major_code IS NOT NULL) + (batch IS NOT NULL) + (semester IS NOT NULL)')
             ->orderBy('faculty_code')
@@ -172,6 +173,7 @@ class AdminRepository
             ->keyBy('major_code');
 
         return $savedSettings->map(function ($setting) use ($faculties, $majors) {
+            /** @var SystemSetting $setting */
 
             $faculty = $faculties->get($setting->faculty_code);
             $major = $majors->get($setting->major_code);
